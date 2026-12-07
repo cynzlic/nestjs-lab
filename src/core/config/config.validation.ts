@@ -1,5 +1,4 @@
-import Joi from 'joi';
-
+import * as Joi from 'joi';
 import { Config } from './config.types';
 
 export const configValidationSchema = Joi.object<Config>({
@@ -10,8 +9,8 @@ export const configValidationSchema = Joi.object<Config>({
 
   HEALTH_CHECK_ENABLED: Joi.boolean().optional().default(false),
 
-  THROTTLE_GLOBAL_TTL: Joi.number().optional().default(10000),
-  THROTTLE_GLOBAL_LIMIT: Joi.number().optional().default(10),
+  THROTTLE_GLOBAL_TTL: Joi.number().integer().positive().default(10000),
+  THROTTLE_GLOBAL_LIMIT: Joi.number().integer().positive().default(10),
 
   POSTGRES_HOST: Joi.string().hostname().required(),
   POSTGRES_PORT: Joi.number().port().required(),
@@ -21,4 +20,11 @@ export const configValidationSchema = Joi.object<Config>({
   POSTGRES_SYNCHRONIZE: Joi.boolean().optional().default(false),
   POSTGRES_LOGGING: Joi.boolean().optional().default(false),
   POSTGRES_MIGRATIONS_RUN: Joi.boolean().optional().default(false),
+
+  MAIL_FROM: Joi.string().email().default('noreply@example.local'),
+  APP_PUBLIC_URL: Joi.string()
+    .uri({ scheme: ['http', 'https'] })
+    .default('http://localhost:3000'),
+  SMTP_HOST: Joi.string().hostname().default('localhost'),
+  SMTP_PORT: Joi.number().port().default(1025),
 });

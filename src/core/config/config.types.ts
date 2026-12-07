@@ -17,4 +17,9 @@ export interface Config {
   POSTGRES_SYNCHRONIZE?: boolean;
   POSTGRES_LOGGING?: boolean;
   POSTGRES_MIGRATIONS_RUN?: boolean;
+
+  MAIL_FROM: string;
+  APP_PUBLIC_URL: string;
+  SMTP_HOST: string;
+  SMTP_PORT: number;
 }

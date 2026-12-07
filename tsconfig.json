@@ -22,7 +22,8 @@
     "noFallthroughCasesInSwitch": false,
     "paths": {
       "@/*": ["./src/*"],
-      "@common/types": ["./src/common/types/index.ts"]
+      "@common/types": ["./src/common/types/index.ts"],
+      "@auth/*": ["./src/modules/auth/*"]
     },
     "types": ["node", "jest"]
   }
