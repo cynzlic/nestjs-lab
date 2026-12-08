@@ -31,9 +31,9 @@ export class VerificationAttemptEntity {
   @Column({ type: 'enum', enum: VERIFICATION_METHODS })
   method!: VerificationMethod;
 
-  @Index('idx_verification_secret_hash')
-  @Column({ name: 'secret_hash', type: 'varchar', length: 64 })
-  secretHash!: string;
+  @Index('idx_verification_secret_hmac')
+  @Column({ name: 'secret_hmac', type: 'varchar', length: 64 })
+  secretHmac!: string;
 
   @Column({ name: 'failed_attempts', type: 'int', default: 0 })
   failedAttempts!: number;
