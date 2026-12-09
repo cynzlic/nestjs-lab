@@ -12,7 +12,7 @@ import { DataSource } from 'typeorm';
  * settings from .env without booting the whole Nest application.
  */
 
-export const dataSource = new DataSource({
+const dataSource = new DataSource({
   type: 'postgres',
   host: process.env.POSTGRES_HOST,
   port: Number(process.env.POSTGRES_PORT),
@@ -23,7 +23,7 @@ export const dataSource = new DataSource({
   entities: [__dirname + '/../**/*.entity{.ts,.js}'],
 
   migrationsTableName: 'migrations',
-  migrations: [__dirname + '/migrations/*.migration{.ts,.js}'],
+  migrations: [__dirname + '/migrations/*{.ts,.js}'],
 
   synchronize: false,
   logging: process.env.POSTGRES_LOGGING === 'true',
