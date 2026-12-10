@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import { VERIFICATION_METHODS } from '../entities/verification-attempt.entity';
 
 export type VerificationMode = 'none' | 'code' | 'link';
 
@@ -12,7 +13,7 @@ export class VerificationPolicy {
   constructor(config: ConfigService) {
     this.mode = config.get<VerificationMode>(
       'REGISTRATION_VERIFICATION_MODE',
-      'code',
+      VERIFICATION_METHODS.CODE,
     );
     this.ttlSec = Number(config.get<number>('VERIFICATION_TTL_SEC', 900));
     this.maxCodeAttempts = Number(

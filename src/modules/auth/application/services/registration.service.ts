@@ -101,7 +101,7 @@ export class RegistrationService {
 
       const attempt = manager.create(VerificationAttemptEntity, {
         userId: user.id,
-        type: isCode ? VERIFICATION_METHODS.CODE : VERIFICATION_METHODS.LINK,
+        method: isCode ? VERIFICATION_METHODS.CODE : VERIFICATION_METHODS.LINK,
         secretHmac: this.hmacSecret.computeHmacHex(rawSecret),
         failedAttempts: 0,
         maxAttempts: isCode ? this.policy.maxCodeAttempts : 1,
@@ -125,10 +125,6 @@ export class RegistrationService {
         };
       }
 
-      await this.mailSender.sendVerificationLink({
-        to: user.email,
-        token: rawSecret,
-      });
       return {
         status: 'pending_verification',
         verificationMethod: VERIFICATION_METHODS.LINK,

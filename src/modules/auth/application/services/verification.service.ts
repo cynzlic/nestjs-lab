@@ -38,7 +38,17 @@ export class VerificationService {
         where: { id: command.attemptId, method: VERIFICATION_METHODS.CODE },
         lock: { mode: 'pessimistic_write' },
       });
-
+      console.debug('[verifyCode debug]', {
+        command,
+        found: Boolean(attempt),
+        consumedAt: attempt?.consumedAt,
+        expiresAt: attempt?.expiresAt,
+        now: new Date(),
+        ttlExpired: attempt ? attempt.expiresAt.getTime() <= Date.now() : null,
+        failedAttempts: attempt?.failedAttempts,
+        dbHmac: attempt?.secretHmac,
+        candidateHmac: this.hmacSecret.computeHmacHex(command.code),
+      });
       if (!attempt || attempt.consumedAt !== null) {
         return { ok: false as const, error: new VerificationInvalidError() };
       }
