@@ -125,6 +125,11 @@ export class RegistrationService {
         };
       }
 
+      await this.mailSender.sendVerificationLink({
+        to: user.email,
+        token: rawSecret,
+      });
+
       return {
         status: 'pending_verification',
         verificationMethod: VERIFICATION_METHODS.LINK,
