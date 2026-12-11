@@ -3,6 +3,8 @@ import 'dotenv/config';
 
 import { DataSource } from 'typeorm';
 
+import { SafeQueryLogger } from '../core/database/safe-query.logger';
+
 /**
  * Standalone TypeORM DataSource used by the TypeORM CLI
  * (migration:generate, migration:run, migration:revert, etc.).
@@ -27,6 +29,7 @@ const dataSource = new DataSource({
 
   synchronize: false,
   logging: process.env.POSTGRES_LOGGING === 'true',
+  logger: new SafeQueryLogger(),
 });
 
 export default dataSource;
