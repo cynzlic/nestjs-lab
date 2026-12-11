@@ -1,7 +1,8 @@
-import { Inject, Injectable } from '@nestjs/common';
-import { DataSource } from 'typeorm';
+import { Inject, Injectable, Logger } from '@nestjs/common';
+import { DataSource, EntityManager, IsNull } from 'typeorm';
 import { VerifyRegistrationCodeCommand } from '@auth/application/commands/verify-registration-code.command';
 import { VerifyRegistrationLinkCommand } from '@auth/application/commands/verify-registration-link.command';
+import { ResendVerificationCommand } from '@auth/application/commands/resend-verification.command';
 import {
   HMAC_SECRET_PORT,
   type HmacSecretPort,
@@ -10,126 +11,224 @@ import { UserEntity, USER_STATUSES } from '@auth/domain/entities/user.entity';
 import {
   VERIFICATION_METHODS,
   VerificationAttemptEntity,
+  type VerificationMethod,
 } from '@auth/domain/entities/verification-attempt.entity';
 import {
+  AuthDomainError,
+  ResendCooldownError,
+  ResendNotAvailableError,
   VerificationAttemptsExceededError,
   VerificationInvalidError,
-  VerificationTokenInvalidError,
 } from '@auth/domain/errors/auth.errors';
+import { VerificationPolicy } from '@auth/domain/policies/verification.policy';
+import { VerificationDispatchService } from './verification-dispatch.service';
+import {
+  toActiveUserResult,
+  toConfirmationPendingResult,
+  type ActiveUserResult,
+  type ConfirmationPendingResult,
+} from './registration.results';
 
-export type VerificationResult = {
-  status: 'active';
-  userId: string;
-};
+type VerificationOutcome =
+  | { ok: true; user: UserEntity; attemptId: string }
+  | { ok: false; error: AuthDomainError; attemptId?: string };
 
 @Injectable()
 export class VerificationService {
+  private readonly logger = new Logger(VerificationService.name);
+
   constructor(
     private readonly dataSource: DataSource,
+    private readonly policy: VerificationPolicy,
+    private readonly dispatcher: VerificationDispatchService,
     @Inject(HMAC_SECRET_PORT)
     private readonly hmacSecret: HmacSecretPort,
   ) {}
 
   async verifyCode(
     command: VerifyRegistrationCodeCommand,
-  ): Promise<VerificationResult> {
-    const outcome = await this.dataSource.transaction(async (manager) => {
-      const attempt = await manager.findOne(VerificationAttemptEntity, {
-        where: { id: command.attemptId, method: VERIFICATION_METHODS.CODE },
-        lock: { mode: 'pessimistic_write' },
-      });
-      console.debug('[verifyCode debug]', {
-        command,
-        found: Boolean(attempt),
-        consumedAt: attempt?.consumedAt,
-        expiresAt: attempt?.expiresAt,
-        now: new Date(),
-        ttlExpired: attempt ? attempt.expiresAt.getTime() <= Date.now() : null,
-        failedAttempts: attempt?.failedAttempts,
-        dbHmac: attempt?.secretHmac,
-        candidateHmac: this.hmacSecret.computeHmacHex(command.code),
-      });
-      if (!attempt || attempt.consumedAt !== null) {
-        return { ok: false as const, error: new VerificationInvalidError() };
-      }
+  ): Promise<ActiveUserResult> {
+    const now = new Date();
+    const outcome = await this.dataSource.transaction(
+      async (manager): Promise<VerificationOutcome> => {
+        const attempt = await manager.findOne(VerificationAttemptEntity, {
+          where: { id: command.attemptId, method: VERIFICATION_METHODS.OTP },
+          lock: { mode: 'pessimistic_write' },
+        });
 
-      if (attempt.expiresAt.getTime() <= Date.now()) {
-        return { ok: false as const, error: new VerificationInvalidError() };
-      }
-
-      if (attempt.failedAttempts >= attempt.maxAttempts) {
-        return {
-          ok: false as const,
-          error: new VerificationAttemptsExceededError(),
-        };
-      }
-
-      const candidateHmac = this.hmacSecret.computeHmacHex(command.code);
-      const isValid = this.hmacSecret.constantTimeEqualHex(
-        attempt.secretHmac,
-        candidateHmac,
-      );
-
-      if (!isValid) {
-        attempt.failedAttempts += 1;
-        await manager.save(VerificationAttemptEntity, attempt);
-
-        if (attempt.failedAttempts >= attempt.maxAttempts) {
+        if (!attempt || !this.isUsable(attempt, now)) {
           return {
-            ok: false as const,
-            error: new VerificationAttemptsExceededError(),
+            ok: false,
+            error: new VerificationInvalidError(),
+            attemptId: attempt?.id,
           };
         }
-        return { ok: false as const, error: new VerificationInvalidError() };
-      }
+        if (this.policy.isExhausted(attempt)) {
+          return {
+            ok: false,
+            error: new VerificationAttemptsExceededError(),
+            attemptId: attempt.id,
+          };
+        }
 
-      attempt.consumedAt = new Date();
-      await manager.save(VerificationAttemptEntity, attempt);
-      await manager.update(
-        UserEntity,
-        { id: attempt.userId },
-        { status: USER_STATUSES.ACTIVE },
-      );
+        const isValid = this.hmacSecret.constantTimeEqualHex(
+          attempt.secretHmac,
+          this.hmacSecret.computeHmacHex(command.code),
+        );
+        if (!isValid) {
+          attempt.failedAttempts += 1;
+          await manager.save(VerificationAttemptEntity, attempt);
+          return {
+            ok: false,
+            error: new VerificationInvalidError(),
+            attemptId: attempt.id,
+          };
+        }
 
-      return { ok: true as const, userId: attempt.userId };
-    });
+        return this.consumeAndActivate(manager, attempt, now);
+      },
+    );
 
-    if (!outcome.ok) {
-      throw outcome.error;
-    }
-
-    return { status: 'active', userId: outcome.userId };
+    return this.finish(outcome, VERIFICATION_METHODS.OTP);
   }
 
   async verifyLink(
     command: VerifyRegistrationLinkCommand,
-  ): Promise<VerificationResult> {
+  ): Promise<ActiveUserResult> {
+    const now = new Date();
     const tokenHmac = this.hmacSecret.computeHmacHex(command.token);
 
-    return this.dataSource.transaction(async (manager) => {
-      const attempt = await manager.findOne(VerificationAttemptEntity, {
-        where: { secretHmac: tokenHmac, method: VERIFICATION_METHODS.LINK },
-        lock: { mode: 'pessimistic_write' },
+    const outcome = await this.dataSource.transaction(
+      async (manager): Promise<VerificationOutcome> => {
+        const attempt = await manager.findOne(VerificationAttemptEntity, {
+          where: {
+            secretHmac: tokenHmac,
+            method: VERIFICATION_METHODS.MAGIC_LINK,
+          },
+          lock: { mode: 'pessimistic_write' },
+        });
+
+        if (!attempt || !this.isUsable(attempt, now)) {
+          return {
+            ok: false,
+            error: new VerificationInvalidError(),
+            attemptId: attempt?.id,
+          };
+        }
+
+        return this.consumeAndActivate(manager, attempt, now);
+      },
+    );
+
+    return this.finish(outcome, VERIFICATION_METHODS.MAGIC_LINK);
+  }
+
+  async resend(
+    command: ResendVerificationCommand,
+  ): Promise<ConfirmationPendingResult> {
+    const email = command.email.trim().toLowerCase();
+    const now = new Date();
+
+    let rotated: {
+      attempt: VerificationAttemptEntity;
+      to: string;
+      rawSecret: string;
+    };
+    try {
+      rotated = await this.dataSource.transaction(async (manager) => {
+        const user = await manager.findOne(UserEntity, { where: { email } });
+        if (!user || user.status !== USER_STATUSES.PENDING) {
+          throw new ResendNotAvailableError();
+        }
+
+        const attempt = await manager.findOne(VerificationAttemptEntity, {
+          where: { userId: user.id, consumedAt: IsNull() },
+          order: { createdAt: 'DESC' },
+          lock: { mode: 'pessimistic_write' },
+        });
+        if (!attempt) {
+          throw new ResendNotAvailableError();
+        }
+
+        const waitSeconds = this.policy.secondsUntilResend(attempt, now);
+        if (waitSeconds > 0) {
+          throw new ResendCooldownError(waitSeconds);
+        }
+
+        const secret = this.dispatcher.issueSecret(attempt.method);
+        attempt.secretHmac = secret.hmac;
+        attempt.failedAttempts = 0;
+        attempt.expiresAt = this.policy.expiresAt(now);
+        attempt.lastSentAt = now;
+        await manager.save(VerificationAttemptEntity, attempt);
+
+        return { attempt, to: user.email, rawSecret: secret.raw };
       });
+    } catch (error) {
+      const reason =
+        error instanceof AuthDomainError ? error.code : 'UNEXPECTED';
+      this.logger.warn(`verification.resend_failed reason=${reason}`);
+      throw error;
+    }
 
-      if (
-        !attempt ||
-        attempt.consumedAt !== null ||
-        attempt.expiresAt.getTime() <= Date.now() ||
-        !this.hmacSecret.constantTimeEqualHex(attempt.secretHmac, tokenHmac)
-      ) {
-        throw new VerificationTokenInvalidError();
-      }
+    this.logger.log(
+      `verification.resent attemptId=${rotated.attempt.id} method=${rotated.attempt.method}`,
+    );
+    await this.dispatcher.dispatch(
+      rotated.attempt,
+      rotated.to,
+      rotated.rawSecret,
+    );
 
-      attempt.consumedAt = new Date();
-      await manager.save(VerificationAttemptEntity, attempt);
-      await manager.update(
-        UserEntity,
-        { id: attempt.userId },
-        { status: USER_STATUSES.ACTIVE },
-      );
+    return toConfirmationPendingResult(rotated.attempt, this.policy);
+  }
 
-      return { status: 'active', userId: attempt.userId };
+  private isUsable(attempt: VerificationAttemptEntity, now: Date): boolean {
+    return attempt.consumedAt === null && !this.policy.isExpired(attempt, now);
+  }
+
+  private async consumeAndActivate(
+    manager: EntityManager,
+    attempt: VerificationAttemptEntity,
+    now: Date,
+  ): Promise<VerificationOutcome> {
+    const user = await manager.findOne(UserEntity, {
+      where: { id: attempt.userId },
+      lock: { mode: 'pessimistic_write' },
     });
+    if (!user) {
+      return {
+        ok: false,
+        error: new VerificationInvalidError(),
+        attemptId: attempt.id,
+      };
+    }
+
+    attempt.consumedAt = now;
+    await manager.save(VerificationAttemptEntity, attempt);
+
+    if (user.status === USER_STATUSES.PENDING) {
+      user.status = USER_STATUSES.ACTIVE;
+      await manager.save(UserEntity, user);
+    }
+
+    return { ok: true, user, attemptId: attempt.id };
+  }
+
+  private finish(
+    outcome: VerificationOutcome,
+    method: VerificationMethod,
+  ): ActiveUserResult {
+    const attemptRef = outcome.attemptId ?? 'unknown';
+    if (!outcome.ok) {
+      this.logger.warn(
+        `verification.failed method=${method} attemptId=${attemptRef} reason=${outcome.error.code}`,
+      );
+      throw outcome.error;
+    }
+    this.logger.log(
+      `verification.succeeded method=${method} attemptId=${attemptRef} userId=${outcome.user.id}`,
+    );
+    return toActiveUserResult(outcome.user);
   }
 }

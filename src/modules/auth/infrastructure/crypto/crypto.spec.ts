@@ -1,13 +1,11 @@
-import { ConfigService } from '@nestjs/config';
+import type { ConfigService } from '@/core/config/config.service';
 import { Argon2PasswordHasher } from './argon2-password.hasher';
 import { HmacSecretService } from './hmac-secret.service';
 
 describe('Auth crypto layer', () => {
   const passwordHasher = new Argon2PasswordHasher();
   const configService = {
-    getOrThrow: jest
-      .fn()
-      .mockReturnValue('test-hmac-secret-at-least-32-bytes-long!'),
+    get: jest.fn().mockReturnValue('test-hmac-secret-at-least-32-bytes-long!'),
   } as unknown as ConfigService;
   const hmacService = new HmacSecretService(configService);
 

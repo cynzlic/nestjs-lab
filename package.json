@@ -89,6 +89,11 @@
     "collectCoverageFrom": [
       "**/*.(t|j)s"
     ],
+    "moduleNameMapper": {
+      "^@/(.*)$": "<rootDir>/$1",
+      "^@common/types$": "<rootDir>/common/types/index.ts",
+      "^@auth/(.*)$": "<rootDir>/modules/auth/$1"
+    },
     "coverageDirectory": "../coverage",
     "testEnvironment": "node"
   },

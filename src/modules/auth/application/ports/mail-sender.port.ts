@@ -1,11 +1,16 @@
 export const MAIL_SENDER_PORT = Symbol('MAIL_SENDER_PORT');
 
-export interface MailSenderPort {
-  sendVerificationCode(params: {
-    to: string;
-    code: string;
-    attemptId: string;
-  }): Promise<void>;
+export interface VerificationCodeMail {
+  to: string;
+  code: string;
+}
 
-  sendVerificationLink(params: { to: string; token: string }): Promise<void>;
+export interface VerificationLinkMail {
+  to: string;
+  token: string;
+}
+
+export interface MailSenderPort {
+  sendVerificationCode(mail: VerificationCodeMail): Promise<void>;
+  sendVerificationLink(mail: VerificationLinkMail): Promise<void>;
 }

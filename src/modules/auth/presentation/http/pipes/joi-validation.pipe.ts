@@ -12,7 +12,7 @@ export interface JoiValidationErrorDetail {
 
 @Injectable()
 export class JoiValidationPipe<T> implements PipeTransform<unknown, T> {
-  constructor(private readonly schema: ObjectSchema) {}
+  constructor(private readonly schema: ObjectSchema<T>) {}
 
   transform(value: unknown): T {
     const result = this.schema.validate(value, {
@@ -35,6 +35,6 @@ export class JoiValidationPipe<T> implements PipeTransform<unknown, T> {
       });
     }
 
-    return result.value as T;
+    return result.value;
   }
 }

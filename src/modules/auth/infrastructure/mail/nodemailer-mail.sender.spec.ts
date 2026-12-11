@@ -1,10 +1,10 @@
 import { ConfigService } from '@nestjs/config';
 import * as nodemailer from 'nodemailer';
 import { NodemailerMailSender } from './nodemailer-mail.sender';
+import { MailDeliveryFailedError } from '../../domain/errors/auth.errors';
 import {
-  MAIL_ERRORS,
   registrationMailTemplates,
-  VERIFY_LINK_PATH,
+  CONFIRM_PATH,
 } from './registration-mail.templates';
 import { MAIL_DEFAULTS, MAIL_ENV_KEYS } from './mail.constants';
 type MailPayload = {
@@ -76,11 +76,7 @@ describe('NodemailerMailSender', () => {
     const code = '482910';
     const expectedMail = registrationMailTemplates.verificationCode(code);
 
-    await sender.sendVerificationCode({
-      to: 'user@example.com',
-      code,
-      attemptId: '550e8400-e29b-41d4-a716-446655440000',
-    });
+    await sender.sendVerificationCode({ to: 'user@example.com', code });
 
     expect(sendMailMock).toHaveBeenCalledWith({
       from: 'noreply@example.local',
@@ -93,7 +89,7 @@ describe('NodemailerMailSender', () => {
 
   it('sends verification link email with endpoint and token', async () => {
     const token = 'A'.repeat(43);
-    const expectedEndpoint = `http://localhost:3000${VERIFY_LINK_PATH}`;
+    const expectedEndpoint = `http://localhost:3000${CONFIRM_PATH}`;
     const expectedMail = registrationMailTemplates.verificationLink(
       expectedEndpoint,
       token,
@@ -112,18 +108,18 @@ describe('NodemailerMailSender', () => {
     });
   });
 
-  it('throws ServiceUnavailableException with MAIL_ERRORS.deliveryFailed when sendMail rejects', async () => {
-    sendMailMock.mockRejectedValueOnce(new Error('SMTP error'));
+  it('throws MailDeliveryFailedError without leaking the transport error when sendMail rejects', async () => {
+    sendMailMock.mockRejectedValueOnce(new Error('SMTP error: 123456'));
 
-    await expect(
-      sender.sendVerificationCode({
-        to: 'user@example.com',
-        code: '123456',
-        attemptId: '550e8400-e29b-41d4-a716-446655440000',
-      }),
-    ).rejects.toMatchObject({
-      status: 503,
-      response: MAIL_ERRORS.deliveryFailed,
+    const sending = sender.sendVerificationCode({
+      to: 'user@example.com',
+      code: '123456',
     });
+
+    await expect(sending).rejects.toBeInstanceOf(MailDeliveryFailedError);
+    await expect(sending).rejects.not.toHaveProperty(
+      'message',
+      expect.stringContaining('123456'),
+    );
   });
 });

@@ -1,4 +1,41 @@
-import { RegisterRequestBody, registerSchema } from './registration.schema';
+import {
+  confirmSchema,
+  RegisterRequestBody,
+  registerSchema,
+  resendSchema,
+} from './registration.schema';
+
+describe('confirmSchema', () => {
+  const attemptId = '550e8400-e29b-41d4-a716-446655440000';
+  const token = 'A'.repeat(43);
+
+  it.each([[{ attemptId, code: '123456' }], [{ token }]])(
+    'accepts %j',
+    (body) => {
+      expect(confirmSchema.validate(body).error).toBeUndefined();
+    },
+  );
+
+  it.each([
+    [{}],
+    [{ code: '123456' }],
+    [{ attemptId, code: '12345' }],
+    [{ attemptId, code: '123456', token }],
+    [{ attemptId, token }],
+    [{ token: 'short' }],
+  ])('rejects %j', (body) => {
+    expect(confirmSchema.validate(body).error).toBeDefined();
+  });
+});
+
+describe('resendSchema', () => {
+  it('normalizes the email the same way as registration', () => {
+    const result = resendSchema.validate({ email: '  User+Tag@Example.com ' });
+
+    expect(result.error).toBeUndefined();
+    expect(result.value).toEqual({ email: 'user+tag@example.com' });
+  });
+});
 
 describe('registerSchema', () => {
   const validPassword = 'Password1';
@@ -41,8 +78,8 @@ describe('registerSchema', () => {
     });
 
     it('accepts email at maximum length of 254 characters', () => {
-      const localPart = 'a'.repeat(64); // 64
-      const label = 'b'.repeat(61); // 61
+      const localPart = 'a'.repeat(64);
+      const label = 'b'.repeat(61);
       const email254 = `${localPart}@${label}.${label}.${'c'.repeat(61)}.com`;
 
       expect(email254).toHaveLength(254);

@@ -1,11 +1,15 @@
-import { Injectable, ServiceUnavailableException } from '@nestjs/common';
+import { Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import * as nodemailer from 'nodemailer';
-import { MailSenderPort } from '@auth/application/ports/mail-sender.port';
+import type {
+  MailSenderPort,
+  VerificationCodeMail,
+  VerificationLinkMail,
+} from '@auth/application/ports/mail-sender.port';
+import { MailDeliveryFailedError } from '@auth/domain/errors/auth.errors';
 import {
-  MAIL_ERRORS,
   registrationMailTemplates,
-  VERIFY_LINK_PATH,
+  CONFIRM_PATH,
 } from './registration-mail.templates';
 import { MAIL_DEFAULTS, MAIL_ENV_KEYS } from './mail.constants';
 
@@ -40,25 +44,25 @@ export class NodemailerMailSender implements MailSenderPort {
     });
   }
 
-  async sendVerificationCode(params: {
-    to: string;
-    code: string;
-    attemptId: string;
-  }): Promise<void> {
-    const mail = registrationMailTemplates.verificationCode(params.code);
-    await this.send({ to: params.to, ...mail });
+  async sendVerificationCode({
+    to,
+    code,
+  }: VerificationCodeMail): Promise<void> {
+    await this.send({
+      to,
+      ...registrationMailTemplates.verificationCode(code),
+    });
   }
 
-  async sendVerificationLink(params: {
-    to: string;
-    token: string;
-  }): Promise<void> {
-    const endpoint = `${this.publicUrl}${VERIFY_LINK_PATH}`;
-    const mail = registrationMailTemplates.verificationLink(
-      endpoint,
-      params.token,
-    );
-    await this.send({ to: params.to, ...mail });
+  async sendVerificationLink({
+    to,
+    token,
+  }: VerificationLinkMail): Promise<void> {
+    const endpoint = `${this.publicUrl}${CONFIRM_PATH}`;
+    await this.send({
+      to,
+      ...registrationMailTemplates.verificationLink(endpoint, token),
+    });
   }
 
   private async send(mailOptions: {
@@ -72,7 +76,7 @@ export class NodemailerMailSender implements MailSenderPort {
         ...mailOptions,
       });
     } catch {
-      throw new ServiceUnavailableException(MAIL_ERRORS.deliveryFailed);
+      throw new MailDeliveryFailedError();
     }
   }
 }

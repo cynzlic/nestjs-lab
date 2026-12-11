@@ -21,6 +21,12 @@ export const configValidationSchema = Joi.object<Config>({
   POSTGRES_LOGGING: Joi.boolean().optional().default(false),
   POSTGRES_MIGRATIONS_RUN: Joi.boolean().optional().default(false),
 
+  REGISTRATION_CONFIRMATION_REQUIRED: Joi.boolean().default(true),
+  REGISTRATION_CONFIRMATION_METHOD: Joi.string()
+    .valid('otp', 'magic_link')
+    .default('otp'),
+  VERIFICATION_HMAC_SECRET: Joi.string().min(32).required(),
+
   MAIL_FROM: Joi.string().email().default('noreply@example.local'),
   APP_PUBLIC_URL: Joi.string()
     .uri({ scheme: ['http', 'https'] })

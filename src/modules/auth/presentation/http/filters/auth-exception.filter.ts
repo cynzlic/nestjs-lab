@@ -8,36 +8,40 @@ import type { FastifyReply } from 'fastify';
 import {
   AuthDomainError,
   EmailAlreadyTakenError,
+  MailDeliveryFailedError,
+  ResendCooldownError,
+  ResendNotAvailableError,
   VerificationAttemptsExceededError,
   VerificationInvalidError,
-  VerificationTokenInvalidError,
 } from '@auth/domain/errors/auth.errors';
+
+type AuthErrorClass = abstract new (...args: never[]) => AuthDomainError;
+
+const STATUS_BY_ERROR: ReadonlyArray<[AuthErrorClass, HttpStatus]> = [
+  [EmailAlreadyTakenError, HttpStatus.CONFLICT],
+  [VerificationInvalidError, HttpStatus.BAD_REQUEST],
+  [ResendNotAvailableError, HttpStatus.BAD_REQUEST],
+  [VerificationAttemptsExceededError, HttpStatus.TOO_MANY_REQUESTS],
+  [ResendCooldownError, HttpStatus.TOO_MANY_REQUESTS],
+  [MailDeliveryFailedError, HttpStatus.SERVICE_UNAVAILABLE],
+];
 
 @Catch(AuthDomainError)
 export class AuthExceptionFilter implements ExceptionFilter<AuthDomainError> {
   catch(exception: AuthDomainError, host: ArgumentsHost): void {
     const reply = host.switchToHttp().getResponse<FastifyReply>();
-    const status = this.mapStatus(exception);
+    const status =
+      STATUS_BY_ERROR.find(
+        ([errorClass]) => exception instanceof errorClass,
+      )?.[1] ?? HttpStatus.BAD_REQUEST;
+
+    if (exception instanceof ResendCooldownError) {
+      void reply.header('Retry-After', String(exception.retryAfterSeconds));
+    }
 
     void reply.code(status).send({
       code: exception.code,
       message: exception.message,
     });
-  }
-
-  private mapStatus(exception: AuthDomainError): number {
-    if (exception instanceof EmailAlreadyTakenError) {
-      return HttpStatus.CONFLICT;
-    }
-    if (exception instanceof VerificationAttemptsExceededError) {
-      return HttpStatus.TOO_MANY_REQUESTS;
-    }
-    if (
-      exception instanceof VerificationInvalidError ||
-      exception instanceof VerificationTokenInvalidError
-    ) {
-      return HttpStatus.BAD_REQUEST;
-    }
-    return HttpStatus.BAD_REQUEST;
   }
 }

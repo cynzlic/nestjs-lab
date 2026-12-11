@@ -5,6 +5,14 @@ export interface RegisterRequestBody {
   password: string;
 }
 
+export type ConfirmRequestBody =
+  | { attemptId: string; code: string }
+  | { token: string };
+
+export interface ResendRequestBody {
+  email: string;
+}
+
 export const passwordMessages = {
   'string.min': 'Password must be at least 8 characters long',
   'string.max': 'Password must not exceed 128 characters',
@@ -12,13 +20,16 @@ export const passwordMessages = {
     'Password must contain at least one letter and one digit, with no control characters',
 } as const;
 
+const emailField = Joi.string()
+  .trim()
+  .lowercase()
+  .email({ tlds: { allow: false } })
+  .max(254)
+  .required();
+
 export const registerSchema = Joi.object<RegisterRequestBody>({
-  email: Joi.string()
-    .trim()
-    .lowercase()
-    .email({ tlds: { allow: false } })
-    .max(254)
-    .required(),
+  email: emailField,
+
   password: Joi.string()
     .min(8)
     .max(128)
@@ -27,20 +38,17 @@ export const registerSchema = Joi.object<RegisterRequestBody>({
     .pattern(/\d/, 'at-least-one-digit')
     .required()
     .messages(passwordMessages),
-}).options({
-  abortEarly: false,
-  stripUnknown: true,
 });
 
-export const verifyCodeSchema = Joi.object({
-  attemptId: Joi.string().uuid({ version: 'uuidv4' }).required(),
-  code: Joi.string()
-    .pattern(/^\d{6}$/)
-    .required(),
-});
+export const confirmSchema = Joi.object<ConfirmRequestBody>({
+  attemptId: Joi.string().uuid({ version: 'uuidv4' }),
+  code: Joi.string().pattern(/^\d{6}$/),
+  token: Joi.string().pattern(/^[A-Za-z0-9_-]{43}$/),
+})
+  .xor('code', 'token')
+  .with('code', 'attemptId')
+  .without('token', 'attemptId');
 
-export const verifyLinkSchema = Joi.object({
-  token: Joi.string()
-    .pattern(/^[A-Za-z0-9_-]{43}$/)
-    .required(),
+export const resendSchema = Joi.object<ResendRequestBody>({
+  email: emailField,
 });

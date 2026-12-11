@@ -1,17 +1,10 @@
-export const VERIFY_LINK_PATH = '/auth/register/verify-link';
-
-export const MAIL_ERRORS = {
-  deliveryFailed: {
-    code: 'MAIL_DELIVERY_FAILED',
-    message: 'Failed to send a confirmation email. Please try again later.',
-  },
-} as const;
+export const CONFIRM_PATH = '/auth/register/confirm';
 
 export const registrationMailTemplates = {
   verificationCode(code: string) {
     return {
       subject: 'Registration code',
-      text: [`Your registration code: ${code}`].join('\n'),
+      text: `Your registration code: ${code}`,
     };
   },
 
@@ -19,8 +12,8 @@ export const registrationMailTemplates = {
     return {
       subject: 'Confirm your registration',
       text: [
-        `Send a POST request to ${endpoint} to activate your account`,
-        `Тело запроса (JSON): { "token": "${token}" }`,
+        `Send a POST request to ${endpoint} to activate your account.`,
+        `Request body (JSON): { "token": "${token}" }`,
       ].join('\n'),
     };
   },

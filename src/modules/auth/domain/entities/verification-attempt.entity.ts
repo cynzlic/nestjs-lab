@@ -11,9 +11,10 @@ import { UserEntity } from './user.entity';
 import type { ValueOf } from '@/common/types';
 
 export const VERIFICATION_METHODS = {
-  CODE: 'code',
-  LINK: 'link',
+  OTP: 'otp',
+  MAGIC_LINK: 'magic_link',
 } as const;
+
 export type VerificationMethod = ValueOf<typeof VERIFICATION_METHODS>;
 
 @Entity('verification_attempts')
@@ -21,6 +22,7 @@ export class VerificationAttemptEntity {
   @PrimaryGeneratedColumn('uuid')
   id!: string;
 
+  @Index('idx_verification_attempts_user_id')
   @Column({ name: 'user_id', type: 'uuid' })
   userId!: string;
 
@@ -46,6 +48,9 @@ export class VerificationAttemptEntity {
 
   @Column({ name: 'consumed_at', type: 'timestamptz', nullable: true })
   consumedAt!: Date | null;
+
+  @Column({ name: 'last_sent_at', type: 'timestamptz', nullable: true })
+  lastSentAt!: Date | null;
 
   @CreateDateColumn({ name: 'created_at', type: 'timestamptz' })
   createdAt!: Date;
