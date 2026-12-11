@@ -1,10 +1,14 @@
-import { Inject, Injectable, Logger } from '@nestjs/common';
+import { Inject, Injectable, Logger, Optional } from '@nestjs/common';
 import { DataSource, EntityManager, QueryFailedError } from 'typeorm';
 import { RegisterUserCommand } from '@auth/application/commands/register-user.command';
 import {
   PASSWORD_HASHER_PORT,
   type PasswordHasherPort,
 } from '@auth/application/ports/password-hasher.port';
+import {
+  ROLE_ASSIGNER_PORT,
+  type RoleAssignerPort,
+} from '@auth/application/ports/role-assigner.port';
 import {
   USER_STATUSES,
   UserEntity,
@@ -16,6 +20,7 @@ import {
   EmailAlreadyTakenError,
 } from '@auth/domain/errors/auth.errors';
 import { VerificationPolicy } from '@auth/domain/policies/verification.policy';
+import { normalizeEmail } from '@auth/domain/policies/email.policy';
 import { VerificationDispatchService } from './verification-dispatch.service';
 import {
   toActiveUserResult,
@@ -48,6 +53,9 @@ export class RegistrationService {
     private readonly dispatcher: VerificationDispatchService,
     @Inject(PASSWORD_HASHER_PORT)
     private readonly passwordHasher: PasswordHasherPort,
+    @Optional()
+    @Inject(ROLE_ASSIGNER_PORT)
+    private readonly roleAssigner?: RoleAssignerPort,
   ) {}
 
   async execute(command: RegisterUserCommand): Promise<RegistrationResult> {
@@ -64,13 +72,20 @@ export class RegistrationService {
   private async register(
     command: RegisterUserCommand,
   ): Promise<RegistrationResult> {
-    const email = command.email.trim().toLowerCase();
+    const email = normalizeEmail(command.email);
     const passwordHash = await this.passwordHasher.hash(command.password);
 
     if (!this.policy.confirmationRequired) {
-      const user = await this.dataSource.transaction((manager) =>
-        this.createUser(manager, email, passwordHash, USER_STATUSES.ACTIVE),
-      );
+      const user = await this.dataSource.transaction(async (manager) => {
+        const created = await this.createUser(
+          manager,
+          email,
+          passwordHash,
+          USER_STATUSES.ACTIVE,
+        );
+        await this.roleAssigner?.assignDefaultRole(manager, created.id);
+        return created;
+      });
       this.logger.log(`registration.succeeded userId=${user.id}`);
       return toActiveUserResult(user);
     }

@@ -13,9 +13,15 @@ import { PASSWORD_HASHER_PORT } from './application/ports/password-hasher.port';
 import { MAIL_SENDER_PORT } from './application/ports/mail-sender.port';
 import { Argon2PasswordHasher } from './infrastructure/crypto/argon2-password.hasher';
 import { NodemailerMailSender } from './infrastructure/mail/nodemailer-mail.sender';
+import { ROLE_ASSIGNER_PORT } from './application/ports/role-assigner.port';
+import { RbacModule } from '@/modules/rbac/rbac.module';
+import { RoleAssignmentService } from '@/modules/rbac/application/services/role-assignment.service';
 
 @Module({
-  imports: [TypeOrmModule.forFeature([UserEntity, VerificationAttemptEntity])],
+  imports: [
+    TypeOrmModule.forFeature([UserEntity, VerificationAttemptEntity]),
+    RbacModule,
+  ],
   controllers: [RegistrationController],
   providers: [
     VerificationPolicy,
@@ -25,6 +31,7 @@ import { NodemailerMailSender } from './infrastructure/mail/nodemailer-mail.send
     { provide: HMAC_SECRET_PORT, useClass: HmacSecretService },
     { provide: PASSWORD_HASHER_PORT, useClass: Argon2PasswordHasher },
     { provide: MAIL_SENDER_PORT, useClass: NodemailerMailSender },
+    { provide: ROLE_ASSIGNER_PORT, useExisting: RoleAssignmentService },
   ],
 })
 export class AuthModule {}

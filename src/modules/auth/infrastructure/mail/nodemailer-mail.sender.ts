@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import { ConfigService } from '@nestjs/config';
+import { ConfigService } from '@/core/config/config.service';
 import * as nodemailer from 'nodemailer';
 import type {
   MailSenderPort,
@@ -19,26 +19,15 @@ export class NodemailerMailSender implements MailSenderPort {
   private readonly from: string;
   private readonly publicUrl: string;
 
-  constructor(private readonly config: ConfigService) {
-    this.from = this.config.getOrThrow<string>(
-      MAIL_ENV_KEYS.from,
-      MAIL_DEFAULTS.from,
-    );
-    this.publicUrl = this.config.getOrThrow<string>(
-      MAIL_ENV_KEYS.publicUrl,
-      MAIL_DEFAULTS.publicUrl,
-    );
+  constructor(config: ConfigService) {
+    this.from = config.get(MAIL_ENV_KEYS.from) ?? MAIL_DEFAULTS.from;
+    this.publicUrl =
+      config.get(MAIL_ENV_KEYS.publicUrl) ?? MAIL_DEFAULTS.publicUrl;
 
     this.transporter = nodemailer.createTransport({
-      host: this.config.getOrThrow<string>(
-        MAIL_ENV_KEYS.smtpHost,
-        MAIL_DEFAULTS.smtpHost,
-      ),
+      host: config.get(MAIL_ENV_KEYS.smtpHost) ?? MAIL_DEFAULTS.smtpHost,
       port: Number(
-        this.config.getOrThrow<number>(
-          MAIL_ENV_KEYS.smtpPort,
-          MAIL_DEFAULTS.smtpPort,
-        ),
+        config.get(MAIL_ENV_KEYS.smtpPort) ?? MAIL_DEFAULTS.smtpPort,
       ),
       secure: MAIL_DEFAULTS.smtpSecure,
     });

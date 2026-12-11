@@ -1,6 +1,7 @@
 import { QueryFailedError, type DataSource } from 'typeorm';
 import type { ConfigService } from '@/core/config/config.service';
 import type { PasswordHasherPort } from '@auth/application/ports/password-hasher.port';
+import type { RoleAssignerPort } from '@auth/application/ports/role-assigner.port';
 import { RegisterUserCommand } from '@auth/application/commands/register-user.command';
 import { UserEntity, USER_STATUSES } from '@auth/domain/entities/user.entity';
 import {
@@ -18,7 +19,7 @@ import type { VerificationDispatchService } from './verification-dispatch.servic
 const PASSWORD = '  Pass1word  ';
 const HASH = '$argon2id$v=19$hash';
 
-function setup(confirmationRequired: boolean) {
+function setup(confirmationRequired: boolean, rbacConnected = true) {
   const saved: unknown[] = [];
   const manager = {
     create: jest.fn((entity: new () => object, values: object) =>
@@ -31,11 +32,10 @@ function setup(confirmationRequired: boolean) {
       return Promise.resolve(stored);
     }),
   };
-  const dataSource = {
-    transaction: jest.fn((work: (m: typeof manager) => Promise<unknown>) =>
-      work(manager),
-    ),
-  } as unknown as DataSource;
+  const transaction = jest.fn((work: (m: typeof manager) => Promise<unknown>) =>
+    work(manager),
+  );
+  const dataSource = { transaction } as unknown as DataSource;
 
   const config = {
     get: jest.fn((key: string) =>
@@ -52,14 +52,27 @@ function setup(confirmationRequired: boolean) {
     dispatch: jest.fn(() => Promise.resolve()),
   };
 
+  const roleAssigner = {
+    assignDefaultRole: jest.fn(() => Promise.resolve()),
+  } satisfies RoleAssignerPort;
+
   const service = new RegistrationService(
     dataSource,
     new VerificationPolicy(config),
     dispatcher as unknown as VerificationDispatchService,
     hasher,
+    rbacConnected ? roleAssigner : undefined,
   );
 
-  return { service, manager, dispatcher, hash, saved };
+  return {
+    service,
+    manager,
+    dispatcher,
+    hash,
+    saved,
+    transaction,
+    roleAssigner,
+  };
 }
 
 describe('RegistrationService', () => {
@@ -75,7 +88,7 @@ describe('RegistrationService', () => {
   });
 
   it('confirmation off: creates an active user and returns only id, email, status', async () => {
-    const { service, saved, dispatcher } = setup(false);
+    const { service, saved, dispatcher, manager, transaction } = setup(false);
 
     const result = await service.execute(
       new RegisterUserCommand('user@example.com', PASSWORD),
@@ -88,18 +101,82 @@ describe('RegistrationService', () => {
     });
     expect(saved).toHaveLength(1);
     expect(saved[0]).toMatchObject({ status: USER_STATUSES.ACTIVE });
+    expect(manager.save.mock.calls).toHaveLength(1);
+    expect(transaction).toHaveBeenCalledTimes(1);
     expect(dispatcher.dispatch).not.toHaveBeenCalled();
     expect(JSON.stringify(result)).not.toContain(HASH);
   });
 
+  it('confirmation off + RBAC: assigns the user role on the same transaction manager, after the user insert', async () => {
+    const { service, manager, roleAssigner, transaction } = setup(false);
+
+    await service.execute(
+      new RegisterUserCommand('user@example.com', PASSWORD),
+    );
+
+    expect(transaction).toHaveBeenCalledTimes(1);
+    expect(roleAssigner.assignDefaultRole).toHaveBeenCalledWith(
+      manager,
+      'user-1',
+    );
+    expect(
+      roleAssigner.assignDefaultRole.mock.invocationCallOrder[0],
+    ).toBeGreaterThan(manager.save.mock.invocationCallOrder[0]);
+  });
+
+  it('confirmation off + RBAC: a role failure propagates so the transaction rolls back the user', async () => {
+    const { service, roleAssigner } = setup(false);
+    roleAssigner.assignDefaultRole.mockRejectedValueOnce(
+      new Error('role missing'),
+    );
+
+    await expect(
+      service.execute(new RegisterUserCommand('user@example.com', PASSWORD)),
+    ).rejects.toThrow('role missing');
+  });
+
+  it('confirmation off without RBAC: still creates an active user', async () => {
+    const { service } = setup(false, false);
+
+    await expect(
+      service.execute(new RegisterUserCommand('user@example.com', PASSWORD)),
+    ).resolves.toMatchObject({ status: USER_STATUSES.ACTIVE });
+  });
+
+  it('confirmation on: pending user gets no role', async () => {
+    const { service, roleAssigner } = setup(true);
+
+    await service.execute(
+      new RegisterUserCommand('user@example.com', PASSWORD),
+    );
+
+    expect(roleAssigner.assignDefaultRole).not.toHaveBeenCalled();
+  });
+
+  it('duplicate email: no role is assigned', async () => {
+    const { service, manager, roleAssigner } = setup(false);
+    manager.save.mockRejectedValueOnce(
+      new QueryFailedError('INSERT', [], { code: '23505' } as unknown as Error),
+    );
+
+    await expect(
+      service.execute(new RegisterUserCommand('user@example.com', PASSWORD)),
+    ).rejects.toBeInstanceOf(EmailAlreadyTakenError);
+    expect(roleAssigner.assignDefaultRole).not.toHaveBeenCalled();
+  });
+
   it('confirmation on: saves a pending user and attempt, sends the code, returns the 202 body', async () => {
     const { service, saved, dispatcher } = setup(true);
+    const before = Date.now();
 
     const result = await service.execute(
       new RegisterUserCommand('user@example.com', PASSWORD),
     );
 
     expect(saved[0]).toMatchObject({ status: USER_STATUSES.PENDING });
+    const { expiresAt } = saved[1] as VerificationAttemptEntity;
+    expect(expiresAt.getTime() - before).toBeGreaterThanOrEqual(600_000);
+    expect(expiresAt.getTime() - Date.now()).toBeLessThanOrEqual(600_000);
     expect(saved[1]).toBeInstanceOf(VerificationAttemptEntity);
     expect(saved[1]).toMatchObject({
       method: VERIFICATION_METHODS.OTP,
@@ -137,7 +214,7 @@ describe('RegistrationService', () => {
     expect(dispatchCall).toBeGreaterThan(lastSave);
   });
 
-  it('maps a unique email violation to EmailAlreadyTakenError (409), not a 500', async () => {
+  it('maps a unique email violation (also for a pending user) to EmailAlreadyTakenError (409), not a 500', async () => {
     const { service, manager } = setup(true);
     manager.save.mockRejectedValueOnce(
       new QueryFailedError('INSERT', [], { code: '23505' } as unknown as Error),

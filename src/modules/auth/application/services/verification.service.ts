@@ -1,4 +1,4 @@
-import { Inject, Injectable, Logger } from '@nestjs/common';
+import { Inject, Injectable, Logger, Optional } from '@nestjs/common';
 import { DataSource, EntityManager, IsNull } from 'typeorm';
 import { VerifyRegistrationCodeCommand } from '@auth/application/commands/verify-registration-code.command';
 import { VerifyRegistrationLinkCommand } from '@auth/application/commands/verify-registration-link.command';
@@ -7,6 +7,10 @@ import {
   HMAC_SECRET_PORT,
   type HmacSecretPort,
 } from '@auth/application/ports/hmac-secret.port';
+import {
+  ROLE_ASSIGNER_PORT,
+  type RoleAssignerPort,
+} from '@auth/application/ports/role-assigner.port';
 import { UserEntity, USER_STATUSES } from '@auth/domain/entities/user.entity';
 import {
   VERIFICATION_METHODS,
@@ -21,6 +25,7 @@ import {
   VerificationInvalidError,
 } from '@auth/domain/errors/auth.errors';
 import { VerificationPolicy } from '@auth/domain/policies/verification.policy';
+import { normalizeEmail } from '@auth/domain/policies/email.policy';
 import { VerificationDispatchService } from './verification-dispatch.service';
 import {
   toActiveUserResult,
@@ -43,6 +48,9 @@ export class VerificationService {
     private readonly dispatcher: VerificationDispatchService,
     @Inject(HMAC_SECRET_PORT)
     private readonly hmacSecret: HmacSecretPort,
+    @Optional()
+    @Inject(ROLE_ASSIGNER_PORT)
+    private readonly roleAssigner?: RoleAssignerPort,
   ) {}
 
   async verifyCode(
@@ -126,7 +134,7 @@ export class VerificationService {
   async resend(
     command: ResendVerificationCommand,
   ): Promise<ConfirmationPendingResult> {
-    const email = command.email.trim().toLowerCase();
+    const email = normalizeEmail(command.email);
     const now = new Date();
 
     let rotated: {
@@ -210,6 +218,7 @@ export class VerificationService {
     if (user.status === USER_STATUSES.PENDING) {
       user.status = USER_STATUSES.ACTIVE;
       await manager.save(UserEntity, user);
+      await this.roleAssigner?.assignDefaultRole(manager, user.id);
     }
 
     return { ok: true, user, attemptId: attempt.id };

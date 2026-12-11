@@ -26,6 +26,14 @@ describe('confirmSchema', () => {
   ])('rejects %j', (body) => {
     expect(confirmSchema.validate(body).error).toBeDefined();
   });
+
+  it('never echoes the submitted code or token in error messages', () => {
+    const badCode = confirmSchema.validate({ attemptId, code: '12345' });
+    const badToken = confirmSchema.validate({ token: 'leaked-token-value' });
+
+    expect(badCode.error?.message).not.toContain('12345');
+    expect(badToken.error?.message).not.toContain('leaked-token-value');
+  });
 });
 
 describe('resendSchema', () => {

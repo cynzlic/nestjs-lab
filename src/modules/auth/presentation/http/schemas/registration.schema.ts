@@ -42,8 +42,12 @@ export const registerSchema = Joi.object<RegisterRequestBody>({
 
 export const confirmSchema = Joi.object<ConfirmRequestBody>({
   attemptId: Joi.string().uuid({ version: 'uuidv4' }),
-  code: Joi.string().pattern(/^\d{6}$/),
-  token: Joi.string().pattern(/^[A-Za-z0-9_-]{43}$/),
+  code: Joi.string()
+    .pattern(/^\d{6}$/)
+    .messages({ 'string.pattern.base': 'Code must be 6 digits' }),
+  token: Joi.string()
+    .pattern(/^[A-Za-z0-9_-]{43}$/)
+    .messages({ 'string.pattern.base': 'Token format is invalid' }),
 })
   .xor('code', 'token')
   .with('code', 'attemptId')

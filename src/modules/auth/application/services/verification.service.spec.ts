@@ -1,6 +1,7 @@
 import type { DataSource } from 'typeorm';
 import type { ConfigService } from '@/core/config/config.service';
 import type { HmacSecretPort } from '@auth/application/ports/hmac-secret.port';
+import type { RoleAssignerPort } from '@auth/application/ports/role-assigner.port';
 import { VerifyRegistrationCodeCommand } from '@auth/application/commands/verify-registration-code.command';
 import { VerifyRegistrationLinkCommand } from '@auth/application/commands/verify-registration-link.command';
 import { ResendVerificationCommand } from '@auth/application/commands/resend-verification.command';
@@ -51,7 +52,10 @@ function makeUser(overrides: Partial<UserEntity> = {}): UserEntity {
   });
 }
 
-function setup(configMethod: VerificationMethod = VERIFICATION_METHODS.OTP) {
+function setup(
+  configMethod: VerificationMethod = VERIFICATION_METHODS.OTP,
+  confirmationRequired = true,
+) {
   let attempt: VerificationAttemptEntity | null = makeAttempt();
   let user: UserEntity | null = makeUser();
 
@@ -69,7 +73,9 @@ function setup(configMethod: VerificationMethod = VERIFICATION_METHODS.OTP) {
 
   const config = {
     get: jest.fn((key: string) =>
-      key === 'REGISTRATION_CONFIRMATION_METHOD' ? configMethod : 'true',
+      key === 'REGISTRATION_CONFIRMATION_METHOD'
+        ? configMethod
+        : String(confirmationRequired),
     ),
   } as unknown as ConfigService;
 
@@ -85,17 +91,23 @@ function setup(configMethod: VerificationMethod = VERIFICATION_METHODS.OTP) {
     dispatch: jest.fn(() => Promise.resolve()),
   };
 
+  const roleAssigner = {
+    assignDefaultRole: jest.fn(() => Promise.resolve()),
+  } satisfies RoleAssignerPort;
+
   const service = new VerificationService(
     dataSource,
     new VerificationPolicy(config),
     dispatcher as unknown as VerificationDispatchService,
     hmacSecret,
+    roleAssigner,
   );
 
   return {
     service,
     manager,
     dispatcher,
+    roleAssigner,
     getAttempt: () => attempt!,
     setAttempt: (a: VerificationAttemptEntity | null) => (attempt = a),
     getUser: () => user!,
@@ -120,6 +132,48 @@ describe('VerificationService', () => {
       });
       expect(getUser().status).toBe(USER_STATUSES.ACTIVE);
       expect(getAttempt().consumedAt).toBeInstanceOf(Date);
+    });
+
+    it('RBAC: assigns the user role inside the activating transaction', async () => {
+      const { service, manager, roleAssigner } = setup();
+
+      await service.verifyCode(confirmCode(CODE));
+
+      expect(roleAssigner.assignDefaultRole).toHaveBeenCalledTimes(1);
+      expect(roleAssigner.assignDefaultRole).toHaveBeenCalledWith(
+        manager,
+        'user-1',
+      );
+    });
+
+    it('RBAC: a role failure aborts activation (no active user without a role)', async () => {
+      const { service, roleAssigner } = setup();
+      roleAssigner.assignDefaultRole.mockRejectedValueOnce(
+        new Error('role missing'),
+      );
+
+      await expect(service.verifyCode(confirmCode(CODE))).rejects.toThrow(
+        'role missing',
+      );
+    });
+
+    it('RBAC: does not assign a role on wrong codes', async () => {
+      const { service, roleAssigner } = setup();
+
+      await expect(
+        service.verifyCode(confirmCode('000000')),
+      ).rejects.toBeInstanceOf(VerificationInvalidError);
+
+      expect(roleAssigner.assignDefaultRole).not.toHaveBeenCalled();
+    });
+
+    it('RBAC: does not re-assign a role to an already active user', async () => {
+      const { service, setUser, roleAssigner } = setup();
+      setUser(makeUser({ status: USER_STATUSES.ACTIVE }));
+
+      await service.verifyCode(confirmCode(CODE));
+
+      expect(roleAssigner.assignDefaultRole).not.toHaveBeenCalled();
     });
 
     it('rejects wrong codes 1-5 with 400 and exhausts the attempt on the 5th', async () => {
@@ -215,6 +269,29 @@ describe('VerificationService', () => {
       await expect(
         service.verifyLink(new VerifyRegistrationLinkCommand('B'.repeat(43))),
       ).rejects.toBeInstanceOf(VerificationInvalidError);
+    });
+  });
+
+  describe('confirmation flag disabled after registration', () => {
+    it('leaves the pending user pending until it is confirmed', async () => {
+      const { service, getUser, dispatcher } = setup(
+        VERIFICATION_METHODS.OTP,
+        false,
+      );
+
+      await expect(
+        service.verifyCode(confirmCode('000000')),
+      ).rejects.toBeInstanceOf(VerificationInvalidError);
+      expect(getUser().status).toBe(USER_STATUSES.PENDING);
+
+      await service.resend(new ResendVerificationCommand('user@example.com'));
+      expect(dispatcher.dispatch).toHaveBeenCalledTimes(1);
+      expect(getUser().status).toBe(USER_STATUSES.PENDING);
+
+      await expect(
+        service.verifyCode(confirmCode('654321')),
+      ).resolves.toMatchObject({ status: 'active' });
+      expect(getUser().status).toBe(USER_STATUSES.ACTIVE);
     });
   });
 

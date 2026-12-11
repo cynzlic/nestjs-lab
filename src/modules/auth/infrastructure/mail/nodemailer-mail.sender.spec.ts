@@ -1,4 +1,4 @@
-import { ConfigService } from '@nestjs/config';
+import type { ConfigService } from '@/core/config/config.service';
 import * as nodemailer from 'nodemailer';
 import { NodemailerMailSender } from './nodemailer-mail.sender';
 import { MailDeliveryFailedError } from '../../domain/errors/auth.errors';
@@ -24,15 +24,7 @@ describe('NodemailerMailSender', () => {
   let configValues: Record<string, string | number> = {};
 
   const configService = {
-    getOrThrow: jest.fn((key: string, defaultValue?: unknown) => {
-      if (key in configValues && configValues[key] !== undefined) {
-        return configValues[key];
-      }
-      if (defaultValue !== undefined) {
-        return defaultValue;
-      }
-      throw new Error(`Missing config key: ${key}`);
-    }),
+    get: jest.fn((key: string) => configValues[key]),
   } as unknown as ConfigService;
 
   let sender: NodemailerMailSender;
