@@ -1,4 +1,4 @@
-import type { DataSource } from 'typeorm';
+import { FindOperator, type DataSource, type FindOneOptions } from 'typeorm';
 import type { ConfigService } from '@/core/config/config.service';
 import type { HmacSecretPort } from '@auth/application/ports/hmac-secret.port';
 import type { RoleAssignerPort } from '@auth/application/ports/role-assigner.port';
@@ -12,6 +12,7 @@ import {
   type VerificationMethod,
 } from '@auth/domain/entities/verification-attempt.entity';
 import {
+  MailDeliveryFailedError,
   ResendCooldownError,
   ResendNotAvailableError,
   VerificationAttemptsExceededError,
@@ -52,6 +53,39 @@ function makeUser(overrides: Partial<UserEntity> = {}): UserEntity {
   });
 }
 
+function clone<T extends object>(row: T | null): T | null {
+  if (!row) {
+    return null;
+  }
+  return Object.assign(
+    Object.create(Object.getPrototypeOf(row) as object) as T,
+    structuredClone({ ...row }),
+  );
+}
+
+// Applies equality and IsNull() filters so lookups by id, method or token HMAC behave like the DB.
+function matchesWhere<T extends object>(
+  row: T | null,
+  where: FindOneOptions<object>['where'],
+): T | null {
+  if (!row || !where || Array.isArray(where)) {
+    return row;
+  }
+  for (const [key, expected] of Object.entries(where)) {
+    const actual = (row as Record<string, unknown>)[key];
+    if (expected instanceof FindOperator) {
+      if (expected.type === 'isNull' && actual !== null) {
+        return null;
+      }
+      continue;
+    }
+    if (actual !== expected) {
+      return null;
+    }
+  }
+  return row;
+}
+
 function setup(
   configMethod: VerificationMethod = VERIFICATION_METHODS.OTP,
   confirmationRequired = true,
@@ -60,14 +94,26 @@ function setup(
   let user: UserEntity | null = makeUser();
 
   const manager = {
-    findOne: jest.fn((entity: unknown) =>
-      Promise.resolve(entity === UserEntity ? user : attempt),
+    findOne: jest.fn((entity: unknown, options: FindOneOptions<object>) =>
+      Promise.resolve(
+        matchesWhere(entity === UserEntity ? user : attempt, options.where),
+      ),
     ),
     save: jest.fn((_entity: unknown, value: unknown) => Promise.resolve(value)),
   };
+  // A thrown error restores the rows as they were before the transaction (rollback).
   const dataSource = {
-    transaction: jest.fn((work: (m: typeof manager) => Promise<unknown>) =>
-      work(manager),
+    transaction: jest.fn(
+      async (work: (m: typeof manager) => Promise<unknown>) => {
+        const before = { attempt: clone(attempt), user: clone(user) };
+        try {
+          return await work(manager);
+        } catch (error) {
+          attempt = before.attempt;
+          user = before.user;
+          throw error;
+        }
+      },
     ),
   } as unknown as DataSource;
 
@@ -118,6 +164,9 @@ function setup(
 const confirmCode = (code: string) =>
   new VerifyRegistrationCodeCommand('attempt-1', code);
 
+const TOKEN = 'L'.repeat(43);
+const linkCommand = (token = TOKEN) => new VerifyRegistrationLinkCommand(token);
+
 describe('VerificationService', () => {
   describe('verifyCode (OTP)', () => {
     it('activates the user and returns id, email and status only', async () => {
@@ -146,8 +195,8 @@ describe('VerificationService', () => {
       );
     });
 
-    it('RBAC: a role failure aborts activation (no active user without a role)', async () => {
-      const { service, roleAssigner } = setup();
+    it('RBAC: a role failure rolls back activation (no active user without a role)', async () => {
+      const { service, roleAssigner, getUser, getAttempt } = setup();
       roleAssigner.assignDefaultRole.mockRejectedValueOnce(
         new Error('role missing'),
       );
@@ -155,6 +204,29 @@ describe('VerificationService', () => {
       await expect(service.verifyCode(confirmCode(CODE))).rejects.toThrow(
         'role missing',
       );
+      expect(getUser().status).toBe(USER_STATUSES.PENDING);
+      expect(getAttempt().consumedAt).toBeNull();
+    });
+
+    it('looks the attempt up by attemptId and OTP method under a row lock', async () => {
+      const { service, manager } = setup();
+
+      await service.verifyCode(confirmCode(CODE));
+
+      expect(manager.findOne).toHaveBeenCalledWith(VerificationAttemptEntity, {
+        where: { id: 'attempt-1', method: VERIFICATION_METHODS.OTP },
+        lock: { mode: 'pessimistic_write' },
+      });
+    });
+
+    it('does not accept a code for a magic-link attempt', async () => {
+      const { service, setAttempt, getUser } = setup();
+      setAttempt(makeAttempt({ method: VERIFICATION_METHODS.MAGIC_LINK }));
+
+      await expect(
+        service.verifyCode(confirmCode(CODE)),
+      ).rejects.toBeInstanceOf(VerificationInvalidError);
+      expect(getUser().status).toBe(USER_STATUSES.PENDING);
     });
 
     it('RBAC: does not assign a role on wrong codes', async () => {
@@ -270,6 +342,40 @@ describe('VerificationService', () => {
         service.verifyLink(new VerifyRegistrationLinkCommand('B'.repeat(43))),
       ).rejects.toBeInstanceOf(VerificationInvalidError);
     });
+
+    it('rejects an expired link with 400 and leaves the user pending', async () => {
+      const { service, setAttempt, getUser } = setup();
+      setAttempt(
+        makeAttempt({
+          method: VERIFICATION_METHODS.MAGIC_LINK,
+          secretHmac: hmac(TOKEN),
+          maxAttempts: 1,
+          expiresAt: new Date(Date.now() - 1),
+        }),
+      );
+
+      await expect(service.verifyLink(linkCommand())).rejects.toBeInstanceOf(
+        VerificationInvalidError,
+      );
+      expect(getUser().status).toBe(USER_STATUSES.PENDING);
+    });
+
+    it('a link works only once: the second use is rejected with 400', async () => {
+      const { service, setAttempt } = setup();
+      setAttempt(
+        makeAttempt({
+          method: VERIFICATION_METHODS.MAGIC_LINK,
+          secretHmac: hmac(TOKEN),
+          maxAttempts: 1,
+        }),
+      );
+
+      await service.verifyLink(linkCommand());
+
+      await expect(service.verifyLink(linkCommand())).rejects.toBeInstanceOf(
+        VerificationInvalidError,
+      );
+    });
   });
 
   describe('confirmation flag disabled after registration', () => {
@@ -361,6 +467,78 @@ describe('VerificationService', () => {
         VERIFICATION_METHODS.OTP,
       );
       expect(result.method).toBe(VERIFICATION_METHODS.OTP);
+    });
+
+    it('magic link: issues a new token and the previous one stops working', async () => {
+      const { service, setAttempt, dispatcher, getUser } = setup();
+      setAttempt(
+        makeAttempt({
+          method: VERIFICATION_METHODS.MAGIC_LINK,
+          secretHmac: hmac(TOKEN),
+          maxAttempts: 1,
+        }),
+      );
+      const newToken = 'N'.repeat(43);
+      dispatcher.issueSecret.mockReturnValueOnce({
+        raw: newToken,
+        hmac: hmac(newToken),
+      });
+
+      const result = await service.resend(resend());
+
+      expect(dispatcher.issueSecret).toHaveBeenCalledWith(
+        VERIFICATION_METHODS.MAGIC_LINK,
+      );
+      expect(dispatcher.dispatch).toHaveBeenCalledWith(
+        expect.anything(),
+        'user@example.com',
+        newToken,
+      );
+      expect(JSON.stringify(result)).not.toContain(newToken);
+
+      await expect(service.verifyLink(linkCommand())).rejects.toBeInstanceOf(
+        VerificationInvalidError,
+      );
+      expect(getUser().status).toBe(USER_STATUSES.PENDING);
+
+      await expect(
+        service.verifyLink(linkCommand(newToken)),
+      ).resolves.toMatchObject({ status: 'active' });
+    });
+
+    it('sets lastSentAt to now so the next resend waits 60s', async () => {
+      const { service, getAttempt } = setup();
+      const before = Date.now();
+
+      await service.resend(resend());
+
+      expect(getAttempt().lastSentAt!.getTime()).toBeGreaterThanOrEqual(before);
+      await expect(service.resend(resend())).rejects.toBeInstanceOf(
+        ResendCooldownError,
+      );
+    });
+
+    it('mail failure: throws 503 but keeps the rotated attempt saved', async () => {
+      const { service, dispatcher, getAttempt, getUser } = setup();
+      dispatcher.dispatch.mockRejectedValueOnce(new MailDeliveryFailedError());
+
+      await expect(service.resend(resend())).rejects.toBeInstanceOf(
+        MailDeliveryFailedError,
+      );
+
+      expect(getAttempt().secretHmac).toBe(hmac('654321'));
+      expect(getAttempt().consumedAt).toBeNull();
+      expect(getUser().status).toBe(USER_STATUSES.PENDING);
+    });
+
+    it('rejects resend with 400 when the pending user has no open attempt', async () => {
+      const { service, setAttempt, dispatcher } = setup();
+      setAttempt(makeAttempt({ consumedAt: new Date() }));
+
+      await expect(service.resend(resend())).rejects.toBeInstanceOf(
+        ResendNotAvailableError,
+      );
+      expect(dispatcher.dispatch).not.toHaveBeenCalled();
     });
 
     it('rejects resend for unknown or already active users with 400', async () => {

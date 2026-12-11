@@ -32,8 +32,18 @@ function setup(confirmationRequired: boolean, rbacConnected = true) {
       return Promise.resolve(stored);
     }),
   };
-  const transaction = jest.fn((work: (m: typeof manager) => Promise<unknown>) =>
-    work(manager),
+  // Rows written inside a transaction count as committed only if the callback succeeds,
+  // so a thrown error behaves like a rollback.
+  const committed: unknown[] = [];
+  const events: string[] = [];
+  const transaction = jest.fn(
+    async (work: (m: typeof manager) => Promise<unknown>) => {
+      const start = saved.length;
+      const result = await work(manager);
+      committed.push(...saved.slice(start));
+      events.push('commit');
+      return result;
+    },
   );
   const dataSource = { transaction } as unknown as DataSource;
 
@@ -49,7 +59,10 @@ function setup(confirmationRequired: boolean, rbacConnected = true) {
   const hasher: PasswordHasherPort = { hash, verify: jest.fn() };
   const dispatcher = {
     issueSecret: jest.fn(() => ({ raw: '123456', hmac: 'hmac:123456' })),
-    dispatch: jest.fn(() => Promise.resolve()),
+    dispatch: jest.fn(() => {
+      events.push('dispatch');
+      return Promise.resolve();
+    }),
   };
 
   const roleAssigner = {
@@ -70,6 +83,8 @@ function setup(confirmationRequired: boolean, rbacConnected = true) {
     dispatcher,
     hash,
     saved,
+    committed,
+    events,
     transaction,
     roleAssigner,
   };
@@ -124,8 +139,8 @@ describe('RegistrationService', () => {
     ).toBeGreaterThan(manager.save.mock.invocationCallOrder[0]);
   });
 
-  it('confirmation off + RBAC: a role failure propagates so the transaction rolls back the user', async () => {
-    const { service, roleAssigner } = setup(false);
+  it('confirmation off + RBAC: a role failure rolls back the user insert', async () => {
+    const { service, roleAssigner, saved, committed } = setup(false);
     roleAssigner.assignDefaultRole.mockRejectedValueOnce(
       new Error('role missing'),
     );
@@ -133,6 +148,8 @@ describe('RegistrationService', () => {
     await expect(
       service.execute(new RegisterUserCommand('user@example.com', PASSWORD)),
     ).rejects.toThrow('role missing');
+    expect(saved).toHaveLength(1);
+    expect(committed).toHaveLength(0);
   });
 
   it('confirmation off without RBAC: still creates an active user', async () => {
@@ -201,17 +218,20 @@ describe('RegistrationService', () => {
   });
 
   it('mail failure: throws 503 after the pending user and attempt were committed', async () => {
-    const { service, saved, dispatcher, manager } = setup(true);
-    dispatcher.dispatch.mockRejectedValueOnce(new MailDeliveryFailedError());
+    const { service, committed, dispatcher, events } = setup(true);
+    dispatcher.dispatch.mockImplementationOnce(() => {
+      events.push('dispatch');
+      return Promise.reject(new MailDeliveryFailedError());
+    });
 
     await expect(
       service.execute(new RegisterUserCommand('user@example.com', PASSWORD)),
     ).rejects.toBeInstanceOf(MailDeliveryFailedError);
 
-    expect(saved).toHaveLength(2);
-    const lastSave = manager.save.mock.invocationCallOrder.at(-1)!;
-    const dispatchCall = dispatcher.dispatch.mock.invocationCallOrder[0];
-    expect(dispatchCall).toBeGreaterThan(lastSave);
+    expect(events).toEqual(['commit', 'dispatch']);
+    expect(committed).toHaveLength(2);
+    expect(committed[0]).toMatchObject({ status: USER_STATUSES.PENDING });
+    expect(committed[1]).toBeInstanceOf(VerificationAttemptEntity);
   });
 
   it('maps a unique email violation (also for a pending user) to EmailAlreadyTakenError (409), not a 500', async () => {

@@ -116,12 +116,12 @@ describe('registerSchema', () => {
       expect(result.error).toBeDefined();
     });
 
-    it('rejects email exceeding 320 characters', () => {
-      const email321 = `${'a'.repeat(308)}@example.com`;
-      expect(email321).toHaveLength(320);
+    it('rejects a 320-character email (old RFC upper bound) because the cap is 254', () => {
+      const email320 = `${'a'.repeat(308)}@example.com`;
+      expect(email320).toHaveLength(320);
 
       const result = registerSchema.validate({
-        email: email321,
+        email: email320,
         password: validPassword,
       });
 
