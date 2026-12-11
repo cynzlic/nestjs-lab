@@ -8,6 +8,7 @@ import {
 
 import { ConfigModule } from '@/core/config/config.module';
 import { ConfigService } from '@/core/config/config.service';
+import { SafeQueryLogger } from '@/core/database/safe-query.logger';
 
 @Module({
   imports: [
@@ -26,13 +27,12 @@ import { ConfigService } from '@/core/config/config.service';
         autoLoadEntities: true,
 
         migrationsTableName: 'migrations',
-        migrations: [
-          __dirname + '/../../database/migrations/*.migration{.ts,.js}',
-        ],
+        migrations: [__dirname + '/../../database/migrations/*{.ts,.js}'],
         migrationsRun: String(config.get('POSTGRES_MIGRATIONS_RUN')) === 'true',
 
         synchronize: String(config.get('POSTGRES_SYNCHRONIZE')) === 'true',
         logging: String(config.get('POSTGRES_LOGGING')) === 'true',
+        logger: new SafeQueryLogger(),
       }),
       async dataSourceFactory(options) {
         if (!options) {

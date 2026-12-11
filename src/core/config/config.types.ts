@@ -17,4 +17,13 @@ export interface Config {
   POSTGRES_SYNCHRONIZE?: boolean;
   POSTGRES_LOGGING?: boolean;
   POSTGRES_MIGRATIONS_RUN?: boolean;
+
+  REGISTRATION_CONFIRMATION_REQUIRED: boolean;
+  REGISTRATION_CONFIRMATION_METHOD: 'otp' | 'magic_link';
+  VERIFICATION_HMAC_SECRET: string;
+
+  MAIL_FROM: string;
+  APP_PUBLIC_URL: string;
+  SMTP_HOST: string;
+  SMTP_PORT: number;
 }
