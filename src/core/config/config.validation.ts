@@ -27,6 +27,8 @@ export const configValidationSchema = Joi.object<Config>({
     .valid('otp', 'magic_link')
     .default('otp'),
   VERIFICATION_HMAC_SECRET: Joi.string().min(32).required(),
+  REGISTRATION_RATE_LIMIT: Joi.number().integer().positive().default(5),
+  REGISTRATION_RATE_TTL_MS: Joi.number().integer().positive().default(60000),
 
   JWT_ACCESS_SECRET: Joi.string().required(),
   JWT_REFRESH_SECRET: Joi.string().required(),

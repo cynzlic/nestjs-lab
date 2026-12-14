@@ -15,6 +15,7 @@ import { SessionLifecycleService } from './application/services/session-lifecycl
 import { LOGIN_FAILURE_LIMITER_PORT } from './application/ports/login-failure-limiter.port';
 import { InMemoryLoginFailureLimiter } from './infrastructure/rate-limit/in-memory-login-failure.limiter';
 import { AuditedThrottlerGuard } from './presentation/http/guards/audited-throttler.guard';
+import { RegistrationThrottlerGuard } from './presentation/http/guards/registration-throttler.guard';
 import { RegistrationController } from './presentation/http/registration.controller';
 import { SessionController } from './presentation/http/session.controller';
 import { AuthCookieService } from './presentation/http/cookies/auth-cookie.service';
@@ -68,6 +69,7 @@ import { RoleAssignmentService } from '@/modules/rbac/application/services/role-
     SessionLifecycleService,
     CurrentUserService,
     AuditedThrottlerGuard,
+    RegistrationThrottlerGuard,
     {
       provide: LOGIN_FAILURE_LIMITER_PORT,
       useClass: InMemoryLoginFailureLimiter,

@@ -1,6 +1,8 @@
-import { FindOperator } from 'typeorm';
+import { randomUUID } from 'crypto';
+import { FindOperator, QueryFailedError } from 'typeorm';
 import { UserEntity } from '@auth/domain/entities/user.entity';
 import { LoginChallengeEntity } from '@auth/domain/entities/login-challenge.entity';
+import { VerificationAttemptEntity } from '@auth/domain/entities/verification-attempt.entity';
 import { RoleEntity } from '@/modules/rbac/domain/entities/role.entity';
 import { UserRoleEntity } from '@/modules/rbac/domain/entities/user-role.entity';
 
@@ -17,6 +19,7 @@ interface FindOptions {
 const TABLE_NAMES = new Map<EntityClass, string>([
   [UserEntity, 'users'],
   [LoginChallengeEntity, 'login_challenges'],
+  [VerificationAttemptEntity, 'verification_attempts'],
   [RoleEntity, 'roles'],
   [UserRoleEntity, 'user_roles'],
 ]);
@@ -62,6 +65,7 @@ export class InMemoryDataSource {
     insert: (entity: EntityClass, value: object) => this.insert(entity, value),
     create: <T extends object>(entity: new () => T, plain: Partial<T>): T =>
       Object.assign(new entity(), plain),
+    createQueryBuilder: () => this.insertBuilder(),
   };
 
   seed<T extends object>(entity: EntityClass, rows: T[]): void {
@@ -127,6 +131,9 @@ export class InMemoryDataSource {
   private save(entity: EntityClass, value: object) {
     const table = this.rows(entity);
     const row = value as Row;
+    row.id ??= randomUUID();
+    row.createdAt ??= new Date();
+    this.assertUniqueEmail(entity, row);
     const index = table.findIndex((r) => r.id === row.id);
     if (index === -1) {
       table.push(clone(value) as Row);
@@ -143,6 +150,52 @@ export class InMemoryDataSource {
     }
     table.push(clone(value) as Row);
     return Promise.resolve({ identifiers: [{ id: (value as Row).id }] });
+  }
+
+  private insertBuilder() {
+    let target: EntityClass | null = null;
+    let values: Row = {};
+    const builder = {
+      insert: () => builder,
+      into: (entity: EntityClass) => {
+        target = entity;
+        return builder;
+      },
+      values: (row: Row) => {
+        values = row;
+        return builder;
+      },
+      orIgnore: () => builder,
+      execute: () => {
+        this.throwPendingFailure();
+        if (!target) {
+          throw new Error('InMemoryDataSource: insert target missing');
+        }
+        const table = this.rows(target);
+        const exists = table.some((r) =>
+          Object.entries(values).every(([key, value]) => r[key] === value),
+        );
+        if (!exists) {
+          table.push({ ...values });
+        }
+        return Promise.resolve({ identifiers: [] });
+      },
+    };
+    return builder;
+  }
+
+  private assertUniqueEmail(entity: EntityClass, row: Row): void {
+    if (entity !== UserEntity) {
+      return;
+    }
+    const taken = this.rows(entity).some(
+      (r) => r.email === row.email && r.id !== row.id,
+    );
+    if (taken) {
+      throw new QueryFailedError('INSERT INTO "users"', [], {
+        code: '23505',
+      } as unknown as Error);
+    }
   }
 
   private project(row: Row, options: FindOptions): object {
