@@ -6,6 +6,16 @@ import type { UnavailableDependency } from '@auth/domain/errors/auth.errors';
 export const AUTH_AUDIT_PORT = Symbol('AUTH_AUDIT_PORT');
 
 export const AUTH_AUDIT_EVENTS = {
+  LOGIN_SUCCEEDED: 'auth.login.succeeded',
+  LOGIN_FAILED: 'auth.login.failed',
+  CHALLENGE_CREATED: 'auth.challenge.created',
+  CHALLENGE_RESENT: 'auth.challenge.resent',
+  CHALLENGE_DISPATCHED: 'auth.challenge.dispatched',
+  CHALLENGE_CONFIRMED: 'auth.challenge.confirmed',
+  CHALLENGE_INVALID: 'auth.challenge.invalid',
+  CHALLENGE_EXPIRED: 'auth.challenge.expired',
+  CHALLENGE_EXHAUSTED: 'auth.challenge.exhausted',
+  CHALLENGE_COOLDOWN: 'auth.challenge.cooldown',
   ACCESS_DENIED: 'auth.access.denied',
   CSRF_REJECTED: 'auth.csrf.rejected',
   DEPENDENCY_UNAVAILABLE: 'auth.dependency.unavailable',

@@ -36,6 +36,14 @@ export const configValidationSchema = Joi.object<Config>({
   AUTH_COOKIE_SAME_SITE: Joi.string().valid('strict', 'none').default('strict'),
   AUTH_TRUSTED_ORIGINS: Joi.string().allow('').default(''),
 
+  LOGIN_EMAIL_CONFIRMATION_ENABLED: Joi.boolean().default(false),
+  LOGIN_EMAIL_CONFIRMATION_METHOD: Joi.string()
+    .valid('otp', 'magic_link')
+    .default('otp'),
+  LOGIN_CONFIRM_PAGE_URL: Joi.string()
+    .uri({ scheme: ['http', 'https'] })
+    .default('http://localhost:4200/login/confirm'),
+
   MAIL_FROM: Joi.string().email().default('noreply@example.local'),
   APP_PUBLIC_URL: Joi.string()
     .uri({ scheme: ['http', 'https'] })

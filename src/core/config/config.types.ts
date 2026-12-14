@@ -30,6 +30,10 @@ export interface Config {
   AUTH_COOKIE_SAME_SITE: 'strict' | 'none';
   AUTH_TRUSTED_ORIGINS: string;
 
+  LOGIN_EMAIL_CONFIRMATION_ENABLED: boolean;
+  LOGIN_EMAIL_CONFIRMATION_METHOD: 'otp' | 'magic_link';
+  LOGIN_CONFIRM_PAGE_URL: string;
+
   MAIL_FROM: string;
   APP_PUBLIC_URL: string;
   SMTP_HOST: string;

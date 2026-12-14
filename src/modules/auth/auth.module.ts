@@ -3,6 +3,14 @@ import { TypeOrmModule } from '@nestjs/typeorm';
 import { UserEntity } from './domain/entities/user.entity';
 import { VerificationAttemptEntity } from './domain/entities/verification-attempt.entity';
 import { VerificationPolicy } from './domain/policies/verification.policy';
+import { LoginChallengeEntity } from './domain/entities/login-challenge.entity';
+import { LoginChallengePolicy } from './domain/policies/login-challenge.policy';
+import { LoginController } from './presentation/http/login.controller';
+import { LoginService } from './application/services/login.service';
+import { LoginChallengeService } from './application/services/login-challenge.service';
+import { LOGIN_CHALLENGE_SECRET_PORT } from './application/ports/login-challenge-secret.port';
+import { LOGIN_MAIL_SENDER_PORT } from './application/ports/login-mail-sender.port';
+import { LoginChallengeSecretService } from './infrastructure/crypto/login-challenge-secret.service';
 import { RegistrationController } from './presentation/http/registration.controller';
 import { SessionController } from './presentation/http/session.controller';
 import { AuthCookieService } from './presentation/http/cookies/auth-cookie.service';
@@ -30,12 +38,24 @@ import { RoleAssignmentService } from '@/modules/rbac/application/services/role-
 
 @Module({
   imports: [
-    TypeOrmModule.forFeature([UserEntity, VerificationAttemptEntity]),
+    TypeOrmModule.forFeature([
+      UserEntity,
+      VerificationAttemptEntity,
+      LoginChallengeEntity,
+    ]),
     RbacModule,
   ],
-  controllers: [RegistrationController, SessionController],
+  controllers: [RegistrationController, LoginController, SessionController],
   providers: [
     VerificationPolicy,
+    LoginChallengePolicy,
+    LoginService,
+    LoginChallengeService,
+    {
+      provide: LOGIN_CHALLENGE_SECRET_PORT,
+      useClass: LoginChallengeSecretService,
+    },
+    { provide: LOGIN_MAIL_SENDER_PORT, useExisting: MAIL_SENDER_PORT },
     RegistrationService,
     VerificationService,
     VerificationDispatchService,

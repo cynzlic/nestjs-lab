@@ -100,6 +100,36 @@ describe('NodemailerMailSender', () => {
     });
   });
 
+  it('sends the login OTP code', async () => {
+    await sender.sendLoginCode({ to: 'user@example.com', code: '004211' });
+
+    expect(sendMailMock.mock.calls[0][0]).toMatchObject({
+      to: 'user@example.com',
+      subject: 'Your sign-in code',
+    });
+    expect(sendMailMock.mock.calls[0][0].text).toContain('004211');
+  });
+
+  it('puts the login magic-link token only in the URL fragment', async () => {
+    configValues[MAIL_ENV_KEYS.loginConfirmPageUrl] =
+      'https://app.example/login/confirm';
+    const linkSender = new NodemailerMailSender(configService);
+    const token = `0b6f3c1e-2d4a-4f5b-8c7d-9e0f1a2b3c4d.${'Q'.repeat(43)}`;
+
+    await linkSender.sendLoginLink({ to: 'user@example.com', token });
+
+    const { text } = sendMailMock.mock.calls[0][0];
+    expect(text).toContain(`https://app.example/login/confirm#token=${token}`);
+    expect(text).not.toContain(`?token=`);
+  });
+
+  it('defaults the login confirm page URL', async () => {
+    await sender.sendLoginLink({ to: 'user@example.com', token: 'id.secret' });
+    expect(sendMailMock.mock.calls[0][0].text).toContain(
+      `${MAIL_DEFAULTS.loginConfirmPageUrl}#token=id.secret`,
+    );
+  });
+
   it('throws MailDeliveryFailedError without leaking the transport error when sendMail rejects', async () => {
     sendMailMock.mockRejectedValueOnce(new Error('SMTP error: 123456'));
 

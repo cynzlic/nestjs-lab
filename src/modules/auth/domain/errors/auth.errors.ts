@@ -27,6 +27,63 @@ export class CsrfRejectedError extends AuthDomainError {
   }
 }
 
+export class InvalidCredentialsError extends AuthDomainError {
+  constructor() {
+    super('invalid_credentials', 'Invalid email or password.');
+  }
+}
+
+export class LoginChallengeInvalidError extends AuthDomainError {
+  constructor(public readonly reason: string) {
+    super(
+      'invalid_challenge',
+      'The confirmation code or link is invalid or expired.',
+    );
+  }
+}
+
+export class LoginChallengeAttemptsExhaustedError extends AuthDomainError {
+  constructor() {
+    super(
+      'attempts_exhausted',
+      'Too many invalid codes. Sign in again to get a new code.',
+    );
+  }
+}
+
+export class LoginChallengeLockedError extends AuthDomainError {
+  constructor() {
+    super(
+      'attempts_exhausted',
+      'Too many invalid codes. Sign in again to get a new code.',
+    );
+  }
+}
+
+export class LoginChallengeCooldownError extends AuthDomainError {
+  constructor(retryAfterSeconds: number) {
+    super(
+      'resend_cooldown',
+      'A confirmation was sent recently. Please wait before requesting another one.',
+      { retryAfterSeconds },
+    );
+  }
+}
+
+export class LoginChallengeDeliveryFailedError extends AuthDomainError {
+  constructor(details: {
+    method: string;
+    attemptId: string;
+    retryAfterSeconds: number;
+  }) {
+    super(
+      'mail_delivery_failed',
+      'Failed to send the confirmation email. Retry via /auth/login/resend.',
+      { confirmationRequired: true, ...details },
+    );
+  }
+}
+
 export const UNAVAILABLE_DEPENDENCIES = {
   DATABASE: 'database',
   SMTP: 'smtp',
