@@ -20,7 +20,7 @@ export const passwordMessages = {
     'Password must contain at least one letter and one digit, with no control characters',
 } as const;
 
-const emailField = Joi.string()
+export const emailField = Joi.string()
   .trim()
   .lowercase()
   .email({ tlds: { allow: false } })

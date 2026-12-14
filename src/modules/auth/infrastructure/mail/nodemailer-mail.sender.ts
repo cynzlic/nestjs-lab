@@ -12,17 +12,29 @@ import {
   CONFIRM_PATH,
 } from './registration-mail.templates';
 import { MAIL_DEFAULTS, MAIL_ENV_KEYS } from './mail.constants';
+import { loginMailTemplates } from './login-mail.templates';
+import type {
+  LoginCodeMail,
+  LoginLinkMail,
+  LoginMailSenderPort,
+} from '@auth/application/ports/login-mail-sender.port';
 
 @Injectable()
-export class NodemailerMailSender implements MailSenderPort {
+export class NodemailerMailSender
+  implements MailSenderPort, LoginMailSenderPort
+{
   private readonly transporter: nodemailer.Transporter;
   private readonly from: string;
   private readonly publicUrl: string;
+  private readonly loginConfirmPageUrl: string;
 
   constructor(config: ConfigService) {
     this.from = config.get(MAIL_ENV_KEYS.from) ?? MAIL_DEFAULTS.from;
     this.publicUrl =
       config.get(MAIL_ENV_KEYS.publicUrl) ?? MAIL_DEFAULTS.publicUrl;
+    this.loginConfirmPageUrl =
+      config.get(MAIL_ENV_KEYS.loginConfirmPageUrl) ??
+      MAIL_DEFAULTS.loginConfirmPageUrl;
 
     this.transporter = nodemailer.createTransport({
       host: config.get(MAIL_ENV_KEYS.smtpHost) ?? MAIL_DEFAULTS.smtpHost,
@@ -51,6 +63,17 @@ export class NodemailerMailSender implements MailSenderPort {
     await this.send({
       to,
       ...registrationMailTemplates.verificationLink(endpoint, token),
+    });
+  }
+
+  async sendLoginCode({ to, code }: LoginCodeMail): Promise<void> {
+    await this.send({ to, ...loginMailTemplates.loginCode(code) });
+  }
+
+  async sendLoginLink({ to, token }: LoginLinkMail): Promise<void> {
+    await this.send({
+      to,
+      ...loginMailTemplates.loginLink(this.loginConfirmPageUrl, token),
     });
   }
 
