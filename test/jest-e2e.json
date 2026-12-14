@@ -1,9 +1,23 @@
 {
   "moduleFileExtensions": ["js", "json", "ts"],
-  "rootDir": ".",
+  "rootDir": "..",
+  "roots": ["<rootDir>/test"],
   "testEnvironment": "node",
   "testRegex": ".e2e-spec.ts$",
   "transform": {
     "^.+\\.(t|j)s$": "ts-jest"
-  }
+  },
+  "moduleNameMapper": {
+    "^@/(.*)$": "<rootDir>/src/$1",
+    "^@common/types$": "<rootDir>/src/common/types/index.ts",
+    "^@auth/(.*)$": "<rootDir>/src/modules/auth/$1",
+    "^path-to-regexp$": "<rootDir>/node_modules/path-to-regexp/dist/index.js"
+  },
+  "collectCoverageFrom": [
+    "src/modules/auth/**/*.ts",
+    "src/modules/rbac/**/*.ts",
+    "!**/*.spec.ts",
+    "!**/testing/**"
+  ],
+  "coverageDirectory": "<rootDir>/coverage/e2e"
 }

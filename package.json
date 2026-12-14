@@ -24,7 +24,8 @@
     "migration:run": "npm run typeorm -- migration:run -d src/database/data-source.ts",
     "migration:revert": "npm run typeorm -- migration:revert -d src/database/data-source.ts",
     "migration:show": "npm run typeorm -- migration:show -d src/database/data-source.ts",
-    "prepare": "husky"
+    "prepare": "husky",
+    "test:e2e:cov": "jest --config ./test/jest-e2e.json --coverage"
   },
   "dependencies": {
     "@fastify/compress": "^8.3.1",
@@ -89,7 +90,12 @@
       "^.+\\.(t|j)s$": "ts-jest"
     },
     "collectCoverageFrom": [
-      "**/*.(t|j)s"
+      "**/*.(t|j)s",
+      "!main.ts",
+      "!**/*.module.ts",
+      "!database/**",
+      "!**/testing/**",
+      "!**/*.spec.ts"
     ],
     "moduleNameMapper": {
       "^@/(.*)$": "<rootDir>/$1",
@@ -97,7 +103,15 @@
       "^@auth/(.*)$": "<rootDir>/modules/auth/$1"
     },
     "coverageDirectory": "../coverage",
-    "testEnvironment": "node"
+    "testEnvironment": "node",
+    "coverageThreshold": {
+      "global": {
+        "statements": 80,
+        "branches": 80,
+        "functions": 80,
+        "lines": 80
+      }
+    }
   },
   "lint-staged": {
     "src/**/*.ts": [
