@@ -8,7 +8,8 @@ import {
   UseFilters,
   UseGuards,
 } from '@nestjs/common';
-import { Throttle, ThrottlerGuard } from '@nestjs/throttler';
+import { Throttle } from '@nestjs/throttler';
+import { REGISTRATION_CONFIRM_RATE_LIMIT } from '@auth/domain/policies/rate-limit.policy';
 import type { FastifyReply } from 'fastify';
 import { RegistrationService } from '@auth/application/services/registration.service';
 import { VerificationService } from '@auth/application/services/verification.service';
@@ -24,6 +25,8 @@ import { VerifyRegistrationLinkCommand } from '@auth/application/commands/verify
 import { ResendVerificationCommand } from '@auth/application/commands/resend-verification.command';
 import { JoiValidationPipe } from './pipes/joi-validation.pipe';
 import { AuthExceptionFilter } from './filters/auth-exception.filter';
+import { RegistrationThrottlerGuard } from './guards/registration-throttler.guard';
+import { RegistrationRateLimit } from './decorators/registration-rate-limit.decorator';
 import {
   confirmSchema,
   registerSchema,
@@ -34,7 +37,7 @@ import {
 } from './schemas/registration.schema';
 
 @Controller('auth/register')
-@UseGuards(ThrottlerGuard)
+@UseGuards(RegistrationThrottlerGuard)
 @UseFilters(AuthExceptionFilter)
 export class RegistrationController {
   constructor(
@@ -43,7 +46,7 @@ export class RegistrationController {
   ) {}
 
   @Post()
-  @Throttle({ default: { limit: 5, ttl: 60_000 } })
+  @RegistrationRateLimit()
   async register(
     @Body(new JoiValidationPipe(registerSchema)) body: RegisterRequestBody,
     @Res({ passthrough: true }) reply: FastifyReply,
@@ -58,7 +61,7 @@ export class RegistrationController {
   }
 
   @Post('confirm')
-  @Throttle({ default: { limit: 10, ttl: 60_000 } })
+  @Throttle({ default: REGISTRATION_CONFIRM_RATE_LIMIT })
   @HttpCode(HttpStatus.OK)
   async confirm(
     @Body(new JoiValidationPipe(confirmSchema)) body: ConfirmRequestBody,
@@ -73,7 +76,7 @@ export class RegistrationController {
   }
 
   @Post('resend')
-  @Throttle({ default: { limit: 5, ttl: 60_000 } })
+  @RegistrationRateLimit()
   @HttpCode(HttpStatus.ACCEPTED)
   async resend(
     @Body(new JoiValidationPipe(resendSchema)) body: ResendRequestBody,

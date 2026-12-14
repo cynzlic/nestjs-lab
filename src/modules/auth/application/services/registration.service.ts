@@ -22,6 +22,7 @@ import {
 import { VerificationPolicy } from '@auth/domain/policies/verification.policy';
 import { normalizeEmail } from '@auth/domain/policies/email.policy';
 import { VerificationDispatchService } from './verification-dispatch.service';
+import { runInTransaction } from './database-transaction';
 import {
   toActiveUserResult,
   toConfirmationPendingResult,
@@ -76,7 +77,7 @@ export class RegistrationService {
     const passwordHash = await this.passwordHasher.hash(command.password);
 
     if (!this.policy.confirmationRequired) {
-      const user = await this.dataSource.transaction(async (manager) => {
+      const user = await runInTransaction(this.dataSource, async (manager) => {
         const created = await this.createUser(
           manager,
           email,
@@ -94,7 +95,8 @@ export class RegistrationService {
     const secret = this.dispatcher.issueSecret(method);
     const now = new Date();
 
-    const { user, attempt } = await this.dataSource.transaction(
+    const { user, attempt } = await runInTransaction(
+      this.dataSource,
       async (manager) => {
         const user = await this.createUser(
           manager,

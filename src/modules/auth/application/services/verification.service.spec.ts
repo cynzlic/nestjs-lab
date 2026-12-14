@@ -15,6 +15,7 @@ import {
   MailDeliveryFailedError,
   ResendCooldownError,
   ResendNotAvailableError,
+  ServiceUnavailableError,
   VerificationAttemptsExceededError,
   VerificationInvalidError,
 } from '@auth/domain/errors/auth.errors';
@@ -181,6 +182,39 @@ describe('VerificationService', () => {
       });
       expect(getUser().status).toBe(USER_STATUSES.ACTIVE);
       expect(getAttempt().consumedAt).toBeInstanceOf(Date);
+    });
+
+    it.each([
+      USER_STATUSES.BLOCKED,
+      USER_STATUSES.DELETING,
+      USER_STATUSES.DELETED,
+    ])(
+      'rejects a correct code for a %s user with 400 and consumes the attempt',
+      async (status) => {
+        const { service, getAttempt, getUser, setUser, roleAssigner } = setup();
+        setUser(makeUser({ status }));
+
+        await expect(service.verifyCode(confirmCode(CODE))).rejects.toThrow(
+          VerificationInvalidError,
+        );
+
+        expect(getUser().status).toBe(status);
+        expect(getAttempt().consumedAt).toBeInstanceOf(Date);
+        expect(roleAssigner.assignDefaultRole).not.toHaveBeenCalled();
+      },
+    );
+
+    it('maps a database outage to 503 service_unavailable', async () => {
+      const { service, manager } = setup();
+      manager.findOne.mockRejectedValueOnce(
+        Object.assign(new Error('connect ECONNREFUSED'), {
+          code: 'ECONNREFUSED',
+        }),
+      );
+
+      await expect(service.verifyCode(confirmCode(CODE))).rejects.toThrow(
+        ServiceUnavailableError,
+      );
     });
 
     it('RBAC: assigns the user role inside the activating transaction', async () => {

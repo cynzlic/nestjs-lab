@@ -40,12 +40,12 @@ export class FakeMailer {
     return this.deliver(() => this.tokens.push(token));
   }
 
-  sendVerificationCode(): Promise<void> {
-    return Promise.resolve();
+  sendVerificationCode({ code }: { code: string }): Promise<void> {
+    return this.deliver(() => this.codes.push(code));
   }
 
-  sendVerificationLink(): Promise<void> {
-    return Promise.resolve();
+  sendVerificationLink({ token }: { token: string }): Promise<void> {
+    return this.deliver(() => this.tokens.push(token));
   }
 
   private deliver(record: () => void): Promise<void> {
@@ -134,6 +134,8 @@ export async function createAuthHttpHarness(
     LOGIN_CONFIRM_PAGE_URL: 'https://app.trusted.test/login/confirm',
     REGISTRATION_CONFIRMATION_REQUIRED: 'false',
     REGISTRATION_CONFIRMATION_METHOD: 'otp',
+    REGISTRATION_RATE_LIMIT: '5',
+    REGISTRATION_RATE_TTL_MS: '60000',
     ...overrides,
   };
   const config = { get: (key: string) => env[key] };
