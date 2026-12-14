@@ -7,10 +7,13 @@ import {
 import type { FastifyReply } from 'fastify';
 import {
   AuthDomainError,
+  CsrfRejectedError,
   EmailAlreadyTakenError,
+  InvalidSessionError,
   MailDeliveryFailedError,
   ResendCooldownError,
   ResendNotAvailableError,
+  ServiceUnavailableError,
   VerificationAttemptsExceededError,
   VerificationInvalidError,
 } from '@auth/domain/errors/auth.errors';
@@ -24,24 +27,44 @@ const STATUS_BY_ERROR: ReadonlyArray<[AuthErrorClass, HttpStatus]> = [
   [VerificationAttemptsExceededError, HttpStatus.TOO_MANY_REQUESTS],
   [ResendCooldownError, HttpStatus.TOO_MANY_REQUESTS],
   [MailDeliveryFailedError, HttpStatus.SERVICE_UNAVAILABLE],
+  [InvalidSessionError, HttpStatus.UNAUTHORIZED],
+  [CsrfRejectedError, HttpStatus.FORBIDDEN],
+  [ServiceUnavailableError, HttpStatus.SERVICE_UNAVAILABLE],
 ];
+
+export function statusForAuthError(exception: AuthDomainError): HttpStatus {
+  return (
+    STATUS_BY_ERROR.find(
+      ([errorClass]) => exception instanceof errorClass,
+    )?.[1] ?? HttpStatus.BAD_REQUEST
+  );
+}
+
+function retryAfterOf(exception: AuthDomainError): number | undefined {
+  const value = exception.publicDetails?.retryAfterSeconds;
+  if (typeof value === 'number') {
+    return value;
+  }
+  return exception instanceof ResendCooldownError
+    ? exception.retryAfterSeconds
+    : undefined;
+}
 
 @Catch(AuthDomainError)
 export class AuthExceptionFilter implements ExceptionFilter<AuthDomainError> {
   catch(exception: AuthDomainError, host: ArgumentsHost): void {
     const reply = host.switchToHttp().getResponse<FastifyReply>();
-    const status =
-      STATUS_BY_ERROR.find(
-        ([errorClass]) => exception instanceof errorClass,
-      )?.[1] ?? HttpStatus.BAD_REQUEST;
+    const status = statusForAuthError(exception);
 
-    if (exception instanceof ResendCooldownError) {
-      void reply.header('Retry-After', String(exception.retryAfterSeconds));
+    const retryAfter = retryAfterOf(exception);
+    if (retryAfter !== undefined) {
+      void reply.header('Retry-After', String(retryAfter));
     }
 
     void reply.code(status).send({
       code: exception.code,
       message: exception.message,
+      ...exception.publicDetails,
     });
   }
 }

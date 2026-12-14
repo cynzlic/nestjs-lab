@@ -1,6 +1,9 @@
 import { type ArgumentsHost, HttpStatus } from '@nestjs/common';
 import {
   type AuthDomainError,
+  CsrfRejectedError,
+  InvalidSessionError,
+  ServiceUnavailableError,
   EmailAlreadyTakenError,
   MailDeliveryFailedError,
   ResendCooldownError,
@@ -50,6 +53,13 @@ describe('AuthExceptionFilter', () => {
       new MailDeliveryFailedError(),
       HttpStatus.SERVICE_UNAVAILABLE,
     ],
+    ['invalid session', new InvalidSessionError(), HttpStatus.UNAUTHORIZED],
+    ['CSRF rejection', new CsrfRejectedError(), HttpStatus.FORBIDDEN],
+    [
+      'unavailable database or signing',
+      new ServiceUnavailableError('token_signing'),
+      HttpStatus.SERVICE_UNAVAILABLE,
+    ],
   ])('maps %s to %i with only code and message', (_case, error, status) => {
     const { filter, reply, host } = setup();
 
@@ -68,6 +78,14 @@ describe('AuthExceptionFilter', () => {
     filter.catch(new ResendCooldownError(40), host);
 
     expect(reply.header).toHaveBeenCalledWith('Retry-After', '40');
+  });
+
+  it('never exposes which dependency was unavailable', () => {
+    const { filter, reply, host } = setup();
+
+    filter.catch(new ServiceUnavailableError('database'), host);
+
+    expect(JSON.stringify(reply.send.mock.calls[0])).not.toContain('database');
   });
 
   it('does not set Retry-After for other errors', () => {

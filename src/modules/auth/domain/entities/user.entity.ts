@@ -10,9 +10,18 @@ import {
 export const USER_STATUSES = {
   ACTIVE: 'active',
   PENDING: 'pending',
+  BLOCKED: 'blocked',
+  DELETING: 'deleting',
+  DELETED: 'deleted',
 } as const;
 
 export type UserStatus = ValueOf<typeof USER_STATUSES>;
+
+export function isUserActive(
+  user: Pick<UserEntity, 'status'> | null,
+): user is UserEntity {
+  return user !== null && user.status === USER_STATUSES.ACTIVE;
+}
 
 @Entity('users')
 export class UserEntity {

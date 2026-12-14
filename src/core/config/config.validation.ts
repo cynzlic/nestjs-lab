@@ -1,5 +1,6 @@
 import * as Joi from 'joi';
 import { Config } from './config.types';
+import { assertAuthKeys } from './auth-keys.validation';
 
 export const configValidationSchema = Joi.object<Config>({
   PORT: Joi.number().port().required(),
@@ -27,6 +28,14 @@ export const configValidationSchema = Joi.object<Config>({
     .default('otp'),
   VERIFICATION_HMAC_SECRET: Joi.string().min(32).required(),
 
+  JWT_ACCESS_SECRET: Joi.string().required(),
+  JWT_REFRESH_SECRET: Joi.string().required(),
+  LOGIN_CHALLENGE_HMAC_KEY: Joi.string().required(),
+  JWT_ISSUER: Joi.string().trim().required(),
+  JWT_AUDIENCE: Joi.string().trim().required(),
+  AUTH_COOKIE_SAME_SITE: Joi.string().valid('strict', 'none').default('strict'),
+  AUTH_TRUSTED_ORIGINS: Joi.string().allow('').default(''),
+
   MAIL_FROM: Joi.string().email().default('noreply@example.local'),
   APP_PUBLIC_URL: Joi.string()
     .uri({ scheme: ['http', 'https'] })
@@ -34,3 +43,18 @@ export const configValidationSchema = Joi.object<Config>({
   SMTP_HOST: Joi.string().hostname().default('localhost'),
   SMTP_PORT: Joi.number().port().default(1025),
 });
+
+export function validateConfig(
+  rawEnv: Record<string, unknown>,
+): Record<string, unknown> {
+  const result = configValidationSchema.validate(rawEnv, {
+    allowUnknown: true,
+    abortEarly: false,
+  });
+  if (result.error) {
+    throw new Error(`Config validation error: ${result.error.message}`);
+  }
+  const validated = result.value as unknown as Record<string, unknown>;
+  assertAuthKeys(validated);
+  return validated;
+}
