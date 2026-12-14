@@ -16,6 +16,7 @@ import {
   LoginChallengeDeliveryFailedError,
   LoginChallengeInvalidError,
   LoginChallengeLockedError,
+  RateLimitedError,
   MailDeliveryFailedError,
   ResendCooldownError,
   ResendNotAvailableError,
@@ -40,6 +41,7 @@ const STATUS_BY_ERROR: ReadonlyArray<[AuthErrorClass, HttpStatus]> = [
   [LoginChallengeLockedError, HttpStatus.TOO_MANY_REQUESTS],
   [LoginChallengeCooldownError, HttpStatus.TOO_MANY_REQUESTS],
   [LoginChallengeDeliveryFailedError, HttpStatus.SERVICE_UNAVAILABLE],
+  [RateLimitedError, HttpStatus.TOO_MANY_REQUESTS],
   [CsrfRejectedError, HttpStatus.FORBIDDEN],
   [ServiceUnavailableError, HttpStatus.SERVICE_UNAVAILABLE],
 ];

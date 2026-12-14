@@ -11,6 +11,10 @@ import { LoginChallengeService } from './application/services/login-challenge.se
 import { LOGIN_CHALLENGE_SECRET_PORT } from './application/ports/login-challenge-secret.port';
 import { LOGIN_MAIL_SENDER_PORT } from './application/ports/login-mail-sender.port';
 import { LoginChallengeSecretService } from './infrastructure/crypto/login-challenge-secret.service';
+import { SessionLifecycleService } from './application/services/session-lifecycle.service';
+import { LOGIN_FAILURE_LIMITER_PORT } from './application/ports/login-failure-limiter.port';
+import { InMemoryLoginFailureLimiter } from './infrastructure/rate-limit/in-memory-login-failure.limiter';
+import { AuditedThrottlerGuard } from './presentation/http/guards/audited-throttler.guard';
 import { RegistrationController } from './presentation/http/registration.controller';
 import { SessionController } from './presentation/http/session.controller';
 import { AuthCookieService } from './presentation/http/cookies/auth-cookie.service';
@@ -61,7 +65,13 @@ import { RoleAssignmentService } from '@/modules/rbac/application/services/role-
     VerificationDispatchService,
     UserLookupService,
     SessionAccessService,
+    SessionLifecycleService,
     CurrentUserService,
+    AuditedThrottlerGuard,
+    {
+      provide: LOGIN_FAILURE_LIMITER_PORT,
+      useClass: InMemoryLoginFailureLimiter,
+    },
     AuthCookieService,
     CsrfGuard,
     AccessTokenGuard,

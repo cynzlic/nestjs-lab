@@ -84,6 +84,14 @@ export class LoginChallengeDeliveryFailedError extends AuthDomainError {
   }
 }
 
+export class RateLimitedError extends AuthDomainError {
+  constructor(retryAfterSeconds: number) {
+    super('rate_limited', 'Too many requests. Please retry later.', {
+      retryAfterSeconds,
+    });
+  }
+}
+
 export const UNAVAILABLE_DEPENDENCIES = {
   DATABASE: 'database',
   SMTP: 'smtp',

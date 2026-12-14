@@ -1,5 +1,6 @@
 import type { ValueOf } from '@/common/types';
 import {
+  Check,
   Entity,
   PrimaryGeneratedColumn,
   Column,
@@ -24,6 +25,7 @@ export function isUserActive(
 }
 
 @Entity('users')
+@Check('chk_users_email_normalized', `"email" = lower(btrim("email"))`)
 export class UserEntity {
   @PrimaryGeneratedColumn('uuid')
   id!: string;

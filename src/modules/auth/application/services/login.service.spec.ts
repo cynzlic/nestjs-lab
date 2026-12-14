@@ -12,8 +12,10 @@ import {
 } from '@auth/domain/entities/user.entity';
 import {
   InvalidCredentialsError,
+  RateLimitedError,
   ServiceUnavailableError,
 } from '@auth/domain/errors/auth.errors';
+import { InMemoryLoginFailureLimiter } from '@auth/infrastructure/rate-limit/in-memory-login-failure.limiter';
 import { LoginChallengePolicy } from '@auth/domain/policies/login-challenge.policy';
 import type { LoginChallengeService } from './login-challenge.service';
 import { LoginService } from './login.service';
@@ -54,6 +56,7 @@ function setup(user: UserEntity | null, overrides: TestConfigOverrides = {}) {
     }),
   };
   const audit = { record: jest.fn() };
+  const limiter = new InMemoryLoginFailureLimiter();
   const service = new LoginService(
     users as unknown as UserLookupService,
     new LoginChallengePolicy(makeConfig(overrides)),
@@ -61,9 +64,86 @@ function setup(user: UserEntity | null, overrides: TestConfigOverrides = {}) {
     hasher,
     tokens as unknown as AuthTokenPort,
     audit,
+    limiter,
   );
-  return { service, users, hash, verify, tokens, challenges, audit };
+  return { service, users, hash, verify, tokens, challenges, audit, limiter };
 }
+
+describe('LoginService rate limiting per (email, IP)', () => {
+  async function failTimes(
+    ctx: ReturnType<typeof setup>,
+    times: number,
+    email = 'user@example.com',
+    ip = '203.0.113.1',
+  ) {
+    for (let i = 0; i < times; i += 1) {
+      await ctx.service
+        .execute(new LoginCommand(email, 'wrong pass 1', ip))
+        .catch(() => undefined);
+    }
+  }
+
+  it('blocks the 6th check after 5 failures with 429 rate_limited, even with the right password', async () => {
+    const ctx = setup(makeUser());
+    await failTimes(ctx, 5);
+    ctx.verify.mockClear();
+
+    const error = await ctx.service
+      .execute(new LoginCommand('user@example.com', PASSWORD, '203.0.113.1'))
+      .catch((e: unknown) => e);
+
+    expect(error).toBeInstanceOf(RateLimitedError);
+    expect((error as RateLimitedError).publicDetails).toEqual({
+      retryAfterSeconds: expect.any(Number) as number,
+    });
+    expect(ctx.verify).not.toHaveBeenCalled();
+    expect(ctx.audit.record).toHaveBeenCalledWith(
+      'auth.rate_limited',
+      expect.objectContaining({
+        reason: 'login_failed_checks',
+        email: 'user@example.com',
+      }),
+    );
+  });
+
+  it('still allows the 5th check', async () => {
+    const ctx = setup(makeUser());
+    await failTimes(ctx, 4);
+
+    await expect(
+      ctx.service.execute(
+        new LoginCommand('user@example.com', PASSWORD, '203.0.113.1'),
+      ),
+    ).resolves.toHaveProperty('kind', 'session');
+  });
+
+  it('counts unknown emails too, keyed by normalized email', async () => {
+    const ctx = setup(null);
+    await failTimes(ctx, 5, 'Ghost@Example.com ');
+
+    await expect(
+      ctx.service.execute(
+        new LoginCommand('ghost@example.com', PASSWORD, '203.0.113.1'),
+      ),
+    ).rejects.toThrow(RateLimitedError);
+  });
+
+  it('keeps separate budgets for another IP or another email', async () => {
+    const ctx = setup(makeUser());
+    await failTimes(ctx, 5);
+
+    await expect(
+      ctx.service.execute(
+        new LoginCommand('user@example.com', PASSWORD, '198.51.100.9'),
+      ),
+    ).resolves.toHaveProperty('kind', 'session');
+    await expect(
+      ctx.service.execute(
+        new LoginCommand('other@example.com', 'x', '203.0.113.1'),
+      ),
+    ).rejects.toThrow(InvalidCredentialsError);
+  });
+});
 
 describe('LoginService', () => {
   it('trims and lowercases the email before lookup', async () => {

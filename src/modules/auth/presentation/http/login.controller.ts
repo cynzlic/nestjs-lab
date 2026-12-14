@@ -9,7 +9,9 @@ import {
   UseFilters,
   UseGuards,
 } from '@nestjs/common';
-import { ThrottlerGuard } from '@nestjs/throttler';
+import { Throttle } from '@nestjs/throttler';
+import { LOGIN_IP_RATE_LIMIT } from '@auth/domain/policies/rate-limit.policy';
+import { AuditedThrottlerGuard } from './guards/audited-throttler.guard';
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import { LoginCommand } from '@auth/application/commands/login.command';
 import { ConfirmLoginCommand } from '@auth/application/commands/confirm-login.command';
@@ -31,7 +33,7 @@ import {
 } from './schemas/login.schema';
 
 @Controller('auth/login')
-@UseGuards(ThrottlerGuard, CsrfGuard)
+@UseGuards(AuditedThrottlerGuard, CsrfGuard)
 @UseFilters(AuthExceptionFilter)
 export class LoginController {
   constructor(
@@ -41,6 +43,7 @@ export class LoginController {
   ) {}
 
   @Post()
+  @Throttle({ default: LOGIN_IP_RATE_LIMIT })
   async login(
     @Body(new JoiValidationPipe(loginSchema)) body: LoginRequestBody,
     @Req() request: FastifyRequest,

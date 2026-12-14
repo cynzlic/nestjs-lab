@@ -108,4 +108,18 @@ describe('SessionAccessService', () => {
       ServiceUnavailableError,
     );
   });
+
+  it('verifies refresh tokens as refresh and audits failures as refresh events', async () => {
+    const { service, tokens, audit } = setup(user(USER_STATUSES.ACTIVE));
+    tokens.verify.mockReturnValue({ ok: false, category: 'token_use' });
+
+    await expect(service.authenticateRefresh('access.jwt')).rejects.toThrow(
+      InvalidSessionError,
+    );
+    expect(tokens.verify).toHaveBeenCalledWith('access.jwt', 'refresh');
+    expect(audit.record).toHaveBeenCalledWith(
+      'auth.refresh.failed',
+      expect.objectContaining({ category: 'token_use' }),
+    );
+  });
 });
