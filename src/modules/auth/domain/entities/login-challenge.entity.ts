@@ -26,6 +26,10 @@ export type LoginChallengeConsumedReason = ValueOf<
 >;
 
 @Entity('login_challenges')
+@Index('uq_login_challenges_active_user_id', ['userId'], {
+  unique: true,
+  where: '"consumed_at" IS NULL',
+})
 export class LoginChallengeEntity {
   @PrimaryColumn('uuid', { primaryKeyConstraintName: 'pk_login_challenges' })
   id!: string;
