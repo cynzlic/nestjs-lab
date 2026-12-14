@@ -1,10 +1,46 @@
+import type { ValueOf } from '@/common/types';
+
+export type PublicErrorDetails = Readonly<
+  Record<string, string | number | boolean>
+>;
+
 export class AuthDomainError extends Error {
   constructor(
     public readonly code: string,
     message: string,
+    public readonly publicDetails?: PublicErrorDetails,
   ) {
     super(message);
     this.name = new.target.name;
+  }
+}
+
+export class InvalidSessionError extends AuthDomainError {
+  constructor() {
+    super('invalid_session', 'Session is missing, invalid or expired.');
+  }
+}
+
+export class CsrfRejectedError extends AuthDomainError {
+  constructor() {
+    super('csrf_rejected', 'Request origin is not trusted.');
+  }
+}
+
+export const UNAVAILABLE_DEPENDENCIES = {
+  DATABASE: 'database',
+  SMTP: 'smtp',
+  TOKEN_SIGNING: 'token_signing',
+} as const;
+
+export type UnavailableDependency = ValueOf<typeof UNAVAILABLE_DEPENDENCIES>;
+
+export class ServiceUnavailableError extends AuthDomainError {
+  constructor(public readonly dependency: UnavailableDependency) {
+    super(
+      'service_unavailable',
+      'The service is temporarily unavailable. Please retry later.',
+    );
   }
 }
 

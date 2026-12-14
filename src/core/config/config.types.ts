@@ -22,6 +22,14 @@ export interface Config {
   REGISTRATION_CONFIRMATION_METHOD: 'otp' | 'magic_link';
   VERIFICATION_HMAC_SECRET: string;
 
+  JWT_ACCESS_SECRET: string;
+  JWT_REFRESH_SECRET: string;
+  LOGIN_CHALLENGE_HMAC_KEY: string;
+  JWT_ISSUER: string;
+  JWT_AUDIENCE: string;
+  AUTH_COOKIE_SAME_SITE: 'strict' | 'none';
+  AUTH_TRUSTED_ORIGINS: string;
+
   MAIL_FROM: string;
   APP_PUBLIC_URL: string;
   SMTP_HOST: string;

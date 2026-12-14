@@ -5,7 +5,7 @@ import {
 } from '@nestjs/platform-fastify';
 import compression from '@fastify/compress';
 import fastifyCookie from '@fastify/cookie';
-import { ValidationPipe } from '@nestjs/common';
+import { Logger, ValidationPipe } from '@nestjs/common';
 import {
   initializeTransactionalContext,
   StorageDriver,
@@ -53,4 +53,8 @@ async function bootstrap() {
   await app.listen(port);
 }
 
-bootstrap();
+bootstrap().catch((error: unknown) => {
+  const message = error instanceof Error ? error.message : 'unknown error';
+  new Logger('Bootstrap').error(`startup failed: ${message}`);
+  process.exit(1);
+});
