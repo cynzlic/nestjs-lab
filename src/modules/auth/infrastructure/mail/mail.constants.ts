@@ -3,6 +3,7 @@ export const MAIL_ENV_KEYS = {
   publicUrl: 'APP_PUBLIC_URL',
   smtpHost: 'SMTP_HOST',
   smtpPort: 'SMTP_PORT',
+  loginConfirmPageUrl: 'LOGIN_CONFIRM_PAGE_URL',
 } as const;
 
 export const MAIL_DEFAULTS = {
@@ -11,4 +12,5 @@ export const MAIL_DEFAULTS = {
   smtpHost: 'localhost',
   smtpPort: 1025,
   smtpSecure: false,
+  loginConfirmPageUrl: 'http://localhost:4200/login/confirm',
 } as const;

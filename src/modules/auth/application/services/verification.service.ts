@@ -27,6 +27,7 @@ import {
 import { VerificationPolicy } from '@auth/domain/policies/verification.policy';
 import { normalizeEmail } from '@auth/domain/policies/email.policy';
 import { VerificationDispatchService } from './verification-dispatch.service';
+import { runInTransaction } from './database-transaction';
 import {
   toActiveUserResult,
   toConfirmationPendingResult,
@@ -57,7 +58,8 @@ export class VerificationService {
     command: VerifyRegistrationCodeCommand,
   ): Promise<ActiveUserResult> {
     const now = new Date();
-    const outcome = await this.dataSource.transaction(
+    const outcome = await runInTransaction(
+      this.dataSource,
       async (manager): Promise<VerificationOutcome> => {
         const attempt = await manager.findOne(VerificationAttemptEntity, {
           where: { id: command.attemptId, method: VERIFICATION_METHODS.OTP },
@@ -106,7 +108,8 @@ export class VerificationService {
     const now = new Date();
     const tokenHmac = this.hmacSecret.computeHmacHex(command.token);
 
-    const outcome = await this.dataSource.transaction(
+    const outcome = await runInTransaction(
+      this.dataSource,
       async (manager): Promise<VerificationOutcome> => {
         const attempt = await manager.findOne(VerificationAttemptEntity, {
           where: {
@@ -143,7 +146,7 @@ export class VerificationService {
       rawSecret: string;
     };
     try {
-      rotated = await this.dataSource.transaction(async (manager) => {
+      rotated = await runInTransaction(this.dataSource, async (manager) => {
         const user = await manager.findOne(UserEntity, { where: { email } });
         if (!user || user.status !== USER_STATUSES.PENDING) {
           throw new ResendNotAvailableError();
@@ -214,6 +217,17 @@ export class VerificationService {
 
     attempt.consumedAt = now;
     await manager.save(VerificationAttemptEntity, attempt);
+
+    if (
+      user.status !== USER_STATUSES.PENDING &&
+      user.status !== USER_STATUSES.ACTIVE
+    ) {
+      return {
+        ok: false,
+        error: new VerificationInvalidError(),
+        attemptId: attempt.id,
+      };
+    }
 
     if (user.status === USER_STATUSES.PENDING) {
       user.status = USER_STATUSES.ACTIVE;
