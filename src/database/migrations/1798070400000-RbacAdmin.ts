@@ -39,19 +39,6 @@ export class RbacAdmin1798070400000 implements MigrationInterface {
     );
 
     await queryRunner.query(
-      `INSERT INTO "permissions" ("name") SELECT DISTINCT rp."permission" FROM "role_permissions" rp WHERE rp."permission" <> 'profile'`,
-    );
-    await queryRunner.query(
-      `INSERT INTO "permission_actions" ("permission_id", "action") SELECT DISTINCT p."id", rp."action" FROM "role_permissions" rp JOIN "permissions" p ON p."name" = rp."permission"`,
-    );
-    await queryRunner.query(
-      `INSERT INTO "role_grants" ("role_id", "permission_id", "all_actions") SELECT DISTINCT rp."role_id", p."id", false FROM "role_permissions" rp JOIN "permissions" p ON p."name" = rp."permission"`,
-    );
-    await queryRunner.query(
-      `INSERT INTO "role_grant_actions" ("grant_id", "permission_id", "action") SELECT g."id", g."permission_id", rp."action" FROM "role_permissions" rp JOIN "permissions" p ON p."name" = rp."permission" JOIN "role_grants" g ON g."role_id" = rp."role_id" AND g."permission_id" = p."id"`,
-    );
-
-    await queryRunner.query(
       `DROP TRIGGER "trg_role_permissions_bump_policy" ON "role_permissions"`,
     );
     await queryRunner.query(`DROP FUNCTION "rbac_policy_bump_version"()`);
@@ -67,6 +54,9 @@ export class RbacAdmin1798070400000 implements MigrationInterface {
     );
     await queryRunner.query(
       `INSERT INTO "role_permissions" ("role_id", "permission", "action") SELECT g."role_id", p."name", pa."action" FROM "role_grants" g JOIN "permissions" p ON p."id" = g."permission_id" JOIN "permission_actions" pa ON pa."permission_id" = g."permission_id" WHERE g."all_actions" OR EXISTS (SELECT 1 FROM "role_grant_actions" ga WHERE ga."grant_id" = g."id" AND ga."action" = pa."action")`,
+    );
+    await queryRunner.query(
+      `INSERT INTO "role_permissions" ("role_id", "permission", "action") SELECT r."id", 'profile', 'read' FROM "roles" r WHERE r."name" = 'user' ON CONFLICT DO NOTHING`,
     );
     await queryRunner.query(
       `CREATE FUNCTION "rbac_policy_bump_version"() RETURNS trigger AS $$ BEGIN UPDATE "rbac_policy" SET "version" = "version" + 1, "updated_at" = now() WHERE "id" = 1; RETURN NULL; END; $$ LANGUAGE plpgsql`,

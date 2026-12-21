@@ -201,9 +201,9 @@ export class RbacBootstrapService implements OnApplicationBootstrap {
     }
     const user = await manager.findOne(UserEntity, {
       where: { id: adminUserId },
-      select: { id: true },
+      select: { id: true, status: true },
     });
-    if (user === null) {
+    if (user === null || user.status !== USER_STATUSES.ACTIVE) {
       this.audit.record(RBAC_AUDIT_EVENTS.BOOTSTRAP_ADMIN_MISSING);
       return false;
     }

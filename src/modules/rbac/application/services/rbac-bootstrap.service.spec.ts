@@ -99,6 +99,30 @@ describe('RbacBootstrapService', () => {
     expect(f.audit.record).toHaveBeenCalledWith('rbac.bootstrap.admin_missing');
   });
 
+  it.each([USER_STATUSES.PENDING, USER_STATUSES.BLOCKED])(
+    'does not make a %s bootstrap admin an admin',
+    async (status) => {
+      const env: Record<string, unknown> = {};
+      const f = createRbacFixture(env);
+      const candidate = seedUser(f.db, status);
+      env.RBAC_BOOTSTRAP_ADMIN_USER_ID = candidate;
+
+      const result = await f.bootstrap.bootstrap();
+
+      expect(result.adminAssigned).toBe(false);
+      expect(
+        f.db
+          .all(UserRoleEntity)
+          .some(
+            (a) => a.userId === candidate && a.roleId === f.roleId('admin'),
+          ),
+      ).toBe(false);
+      expect(f.audit.record).toHaveBeenCalledWith(
+        'rbac.bootstrap.admin_missing',
+      );
+    },
+  );
+
   it('warms the snapshot on application bootstrap and tolerates its failure', async () => {
     const f = createRbacFixture();
     f.current.mockRejectedValueOnce(new Error('down'));
