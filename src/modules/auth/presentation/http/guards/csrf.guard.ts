@@ -11,9 +11,9 @@ import {
   type AuthAuditPort,
 } from '@auth/application/ports/auth-audit.port';
 import { CsrfRejectedError } from '@auth/domain/errors/auth.errors';
-import { CsrfOriginVerifier } from '../csrf/csrf-origin.verifier';
+import { CsrfOriginVerifier } from '@/core/http/csrf-origin.verifier';
 
-export { CSRF_HEADER } from '../csrf/csrf-origin.verifier';
+export { CSRF_HEADER } from '@/core/http/csrf-origin.verifier';
 
 @Injectable()
 export class CsrfGuard implements CanActivate {

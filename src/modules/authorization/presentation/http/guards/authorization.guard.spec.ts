@@ -1,5 +1,5 @@
 import type { ExecutionContext } from '@nestjs/common';
-import { CsrfOriginVerifier } from '@auth/presentation/http/csrf/csrf-origin.verifier';
+import { CsrfOriginVerifier } from '@/core/http/csrf-origin.verifier';
 import { makeConfig } from '@auth/testing/auth-config.fixture';
 import type { OperationRegistryService } from '@/modules/authorization/application/services/operation-registry.service';
 import type { RequestAuthorizationService } from '@/modules/authorization/application/services/request-authorization.service';
@@ -177,6 +177,25 @@ describe('AuthorizationGuard', () => {
         mode: 'receipt',
         subjectId: 'u5',
       });
+    });
+
+    it('detects receipt headers that Node joined into one value', async () => {
+      resolve.mockReturnValue(receiptOp);
+      authorize.mockResolvedValue({ mode: 'receipt', subjectId: 'u5' });
+
+      await guard.canActivate(
+        contextFor({
+          method: 'POST',
+          headers: { 'deletion-receipt': 'a, b' },
+          raw: {
+            rawHeaders: ['Deletion-Receipt', 'a', 'deletion-receipt', 'b'],
+          },
+        } as unknown as AuthorizationRequest),
+      );
+
+      expect(authorize).toHaveBeenCalledWith(
+        expect.objectContaining({ receipt: '' }),
+      );
     });
 
     it('collapses duplicated receipt headers to an invalid value', async () => {

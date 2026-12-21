@@ -3,6 +3,7 @@ import { Module } from '@nestjs/common';
 import { ConfigModule } from '@/core/config/config.module';
 import { DatabaseModule } from '@/core/database/database.module';
 import { HealthModule } from '@/core/health/health.module';
+import { OpenApiModule } from '@/core/openapi/openapi.module';
 import { ThrottlerModule } from '@/core/throttler/throttler.module';
 
 import { UsersModule } from '@/modules/users/users.module';
@@ -14,6 +15,7 @@ import { AuthorizationModule } from '@/modules/authorization/authorization.modul
     ConfigModule,
     DatabaseModule,
     HealthModule,
+    OpenApiModule,
     ThrottlerModule,
     UsersModule,
     AuthModule,

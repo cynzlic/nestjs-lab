@@ -28,6 +28,7 @@ export interface SessionClient {
   request(path: string, init?: SessionRequestInit): Promise<Response>;
   retryRefresh(): Promise<RefreshOutcome>;
   isRefreshSuspended(): boolean;
+  resetSession(): void;
 }
 
 function isReproducibleBody(body: RequestInit['body']): boolean {
@@ -65,6 +66,7 @@ export function createSessionClient(
   const refreshUrl = `${options.baseUrl}${options.refreshPath ?? DEFAULT_REFRESH_PATH}`;
   let generation = 0;
   let suspended = false;
+  let expired = false;
   let inFlight: Promise<RefreshOutcome> | null = null;
 
   const send = (path: string, init: SessionRequestInit): Promise<Response> => {
@@ -91,9 +93,11 @@ export function createSessionClient(
     if (response.status === 204) {
       generation += 1;
       suspended = false;
+      expired = false;
       return REFRESH_OUTCOMES.REFRESHED;
     }
     if (response.status === 401) {
+      expired = true;
       options.onSessionExpired();
       return REFRESH_OUTCOMES.EXPIRED;
     }
@@ -123,6 +127,7 @@ export function createSessionClient(
   ): Promise<Response> => {
     const response = await send(path, init);
     if (await isInvalidSession(response)) {
+      expired = true;
       options.onSessionExpired();
     }
     return response;
@@ -137,6 +142,9 @@ export function createSessionClient(
       }
       if (generation !== sentAt) {
         return isReplayable(init) ? replay(path, init) : response;
+      }
+      if (expired) {
+        return response;
       }
       if (suspended) {
         options.onRefreshUnavailable?.();
@@ -156,6 +164,11 @@ export function createSessionClient(
 
     isRefreshSuspended() {
       return suspended;
+    },
+
+    resetSession() {
+      expired = false;
+      suspended = false;
     },
   };
 }

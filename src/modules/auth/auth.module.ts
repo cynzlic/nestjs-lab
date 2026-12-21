@@ -20,7 +20,7 @@ import { RegistrationController } from './presentation/http/registration.control
 import { SessionController } from './presentation/http/session.controller';
 import { AuthCookieService } from './presentation/http/cookies/auth-cookie.service';
 import { CsrfGuard } from './presentation/http/guards/csrf.guard';
-import { CsrfOriginVerifier } from './presentation/http/csrf/csrf-origin.verifier';
+import { CsrfOriginVerifier } from '@/core/http/csrf-origin.verifier';
 import { RegistrationService } from './application/services/registration.service';
 import { VerificationService } from './application/services/verification.service';
 import { VerificationDispatchService } from './application/services/verification-dispatch.service';

@@ -133,6 +133,7 @@ export class RequestAuthorizationService {
     operation: ReceiptOperation,
   ): Promise<ReceiptGrant> {
     const base = { requestId: input.requestId, operation: operation.name };
+    this.assertCsrf(input);
     const verification = await this.verifyReceipt(input, operation);
     if (!verification.ok) {
       this.audit.record(AUTHORIZATION_AUDIT_EVENTS.RECEIPT_REJECTED, {
@@ -141,7 +142,6 @@ export class RequestAuthorizationService {
       });
       throw new PermissionDeniedError();
     }
-    this.assertCsrf(input, verification.subjectId);
     this.audit.record(AUTHORIZATION_AUDIT_EVENTS.RECEIPT_ACCEPTED, {
       ...base,
       actorUserId: verification.subjectId,
@@ -199,7 +199,7 @@ export class RequestAuthorizationService {
     }
   }
 
-  private assertCsrf(input: AuthorizationInput, actorUserId: string): void {
+  private assertCsrf(input: AuthorizationInput, actorUserId?: string): void {
     if (input.csrfPassed) {
       return;
     }

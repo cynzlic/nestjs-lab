@@ -79,7 +79,7 @@ describe('HealthService', () => {
     readiness.mockReturnValue({ ready: false, routeDefects: 2 });
 
     expect(service.checkAuthorizationRoutes()).toEqual({
-      authorization: { status: 'down', routeDefects: 2 },
+      authorization: { status: 'down' },
     });
   });
 
@@ -94,7 +94,7 @@ describe('HealthService', () => {
       consecutiveFailures: 3,
     });
     expect(service.checkAuditChannel()).toEqual({
-      audit_log: { status: 'down', consecutiveFailures: 3 },
+      audit_log: { status: 'down' },
     });
   });
 

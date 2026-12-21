@@ -238,13 +238,14 @@ describe('RequestAuthorizationService', () => {
       expect(verify).not.toHaveBeenCalled();
     });
 
-    it('applies CSRF to receipt requests', async () => {
+    it('rejects CSRF before the receipt is verified so it is not consumed', async () => {
       verify.mockResolvedValue({ ok: true, subjectId: 'u9' });
       await expect(
         service.authorize(
           input({ operation: RECEIPT, receipt: 'r', csrfPassed: false }),
         ),
       ).rejects.toBeInstanceOf(CsrfRejectedError);
+      expect(verify).not.toHaveBeenCalled();
     });
 
     it('returns 503 when the verifier throws', async () => {

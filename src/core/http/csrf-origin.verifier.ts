@@ -1,7 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import type { FastifyRequest } from 'fastify';
 import { ConfigService } from '@/core/config/config.service';
-import { parseTrustedOrigins, toOrigin } from '@/core/http/origins';
+import { parseTrustedOrigins, toOrigin } from './origins';
 
 export const CSRF_HEADER = 'x-csrf-protection';
 const CSRF_HEADER_VALUE = '1';

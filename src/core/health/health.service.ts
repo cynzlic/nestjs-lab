@@ -49,16 +49,17 @@ export class HealthService {
   }
 
   checkAuthorizationRoutes(): HealthIndicatorResult {
-    const { ready, routeDefects } = this.authorization.readiness();
     const indicator = this.healthIndicatorService.check('authorization');
-    return ready ? indicator.up() : indicator.down({ routeDefects });
+    return this.authorization.readiness().ready
+      ? indicator.up()
+      : indicator.down();
   }
 
   checkAuditChannel(): HealthIndicatorResult {
-    const { healthy, consecutiveFailures } =
-      this.authorization.auditChannelStatus();
     const indicator = this.healthIndicatorService.check('audit_log');
-    return healthy ? indicator.up() : indicator.down({ consecutiveFailures });
+    return this.authorization.auditChannelStatus().healthy
+      ? indicator.up()
+      : indicator.down();
   }
 
   checkAuthKeys(): HealthIndicatorResult {
