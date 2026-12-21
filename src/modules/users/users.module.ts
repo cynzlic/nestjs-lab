@@ -12,6 +12,7 @@ import { USER_PROFILE_READER_PORT } from './application/ports/user-profile-reade
 import { USER_READ_LIMITER_PORT } from './application/ports/user-read-limiter.port';
 import { USERS_AUDIT_PORT } from './application/ports/users-audit.port';
 import { PhotoStorageHealthService } from './application/services/photo-storage-health.service';
+import { PhotoStreamService } from './application/services/photo-stream.service';
 import { UserProfileService } from './application/services/user-profile.service';
 import { UserReadAccessService } from './application/services/user-read-access.service';
 import { StructuredUsersAuditLogger } from './infrastructure/audit/structured-users-audit.logger';
@@ -36,6 +37,7 @@ import { UsersController } from './presentation/http/users.controller';
     },
     UserReadAccessService,
     UserProfileService,
+    PhotoStreamService,
     PhotoStorageHealthService,
     { provide: APP_FILTER, useClass: UsersExceptionFilter },
   ],
@@ -46,8 +48,8 @@ export class UsersModule implements NestModule {
     consumer
       .apply(UserIdFormatMiddleware)
       .forRoutes(
-        { path: 'users/:userId', method: RequestMethod.GET },
-        { path: 'users/:userId/photo', method: RequestMethod.GET },
+        { path: 'users/:userId', method: RequestMethod.ALL },
+        { path: 'users/:userId/photo', method: RequestMethod.ALL },
       );
   }
 }

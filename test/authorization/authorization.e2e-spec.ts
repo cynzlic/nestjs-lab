@@ -514,11 +514,13 @@ describe('Request authorization chain (integration)', () => {
         requestId: expect.any(String) as string,
         actorUserId: userId,
         operation: 'docs.delete',
+        route: 'DELETE /docs/:id',
         permission: 'docs',
         action: 'delete',
         policyVersion: '2',
         decision: 'deny',
       });
+      expect(JSON.stringify(denied)).not.toContain('d-own');
     });
 
     it('logs critical allows', async () => {

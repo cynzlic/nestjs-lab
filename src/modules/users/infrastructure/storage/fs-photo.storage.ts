@@ -18,16 +18,23 @@ function isMissingFile(error: unknown): boolean {
 export class FsPhotoStorage implements PhotoStoragePort {
   private readonly root: string;
 
-  constructor(root: string) {
+  constructor(
+    root: string,
+    private readonly maxBytes: number,
+  ) {
     this.root = resolve(root);
   }
 
   async read(key: string): Promise<PhotoReadResult> {
     const path = this.pathOf(key);
     if (path === null) {
-      return { status: 'not_found' };
+      return { status: 'unavailable' };
     }
     try {
+      const stats = await fs.stat(path);
+      if (!stats.isFile() || stats.size > this.maxBytes) {
+        return { status: 'unavailable' };
+      }
       return { status: 'found', body: await fs.readFile(path) };
     } catch (error) {
       return isMissingFile(error)

@@ -7,6 +7,8 @@ import {
   UserNotFoundError,
   UsersUnavailableError,
 } from '@/modules/users/domain/errors/users.errors';
+import { Readable } from 'stream';
+import { PhotoStreamService } from './photo-stream.service';
 import { UserProfileService } from './user-profile.service';
 import type {
   UserReadAccessService,
@@ -45,7 +47,11 @@ describe('UserProfileService', () => {
       { findProfile, findPhotoRef } as UserProfileReaderPort,
       { read } as unknown as PhotoStoragePort,
       { record } as UsersAuditPort,
-      makeConfig({ PUBLIC_API_BASE_URL: 'https://api.test' }),
+      makeConfig({
+        PUBLIC_API_BASE_URL: 'https://api.test',
+        PHOTO_MAX_BYTES: 8,
+      }),
+      new PhotoStreamService(),
     );
   });
 
@@ -154,5 +160,93 @@ describe('UserProfileService', () => {
       body,
     });
     expect(record).not.toHaveBeenCalled();
+  });
+
+  const storedPhoto = (photoKey: string) => {
+    authorizeAs('self', 'actor');
+    findPhotoRef.mockResolvedValue({
+      id: 'actor',
+      status: USER_STATUSES.ACTIVE,
+      photoKey,
+    });
+  };
+
+  it('fails closed on an unsafe stored photo key without calling storage', async () => {
+    storedPhoto('../../etc/passwd');
+    await expect(service.getPhoto(context, 'actor')).rejects.toMatchObject({
+      status: 503,
+      dependency: 'photo_key_invalid',
+    });
+    expect(read).not.toHaveBeenCalled();
+    expect(record).toHaveBeenCalledWith(
+      'users.dependency.unavailable',
+      expect.objectContaining({ dependency: 'photo_key_invalid' }),
+    );
+    expect(record).not.toHaveBeenCalledWith(
+      'users.photo.mismatch',
+      expect.anything(),
+    );
+  });
+
+  it('maps an oversized buffered photo to 503', async () => {
+    storedPhoto('k');
+    read.mockResolvedValue({ status: 'found', body: Buffer.alloc(9) });
+    await expect(service.getPhoto(context, 'actor')).rejects.toMatchObject({
+      dependency: 'photo_storage',
+    });
+  });
+
+  it('maps a stream failing before the first byte to 503', async () => {
+    storedPhoto('k');
+    const body = new Readable({
+      read() {
+        this.destroy(new Error('ECONNRESET at s3.internal'));
+      },
+    });
+    read.mockResolvedValue({ status: 'found', body });
+    await expect(service.getPhoto(context, 'actor')).rejects.toMatchObject({
+      dependency: 'photo_storage',
+    });
+  });
+
+  it('audits a stream failing after the first byte', async () => {
+    storedPhoto('k');
+    let sent = false;
+    const body = new Readable({
+      read() {
+        if (sent) {
+          this.destroy(new Error('ECONNRESET at s3.internal'));
+          return;
+        }
+        sent = true;
+        this.push(Buffer.from('RIFF'));
+      },
+    });
+    read.mockResolvedValue({ status: 'found', body });
+    const photo = await service.getPhoto(context, 'actor');
+    const stream = photo.body as Readable;
+    const failure = await new Promise<Error>((resolve) => {
+      stream.on('error', resolve);
+      stream.resume();
+    });
+    expect(failure.message).toBe('photo stream failed');
+    expect(record).toHaveBeenCalledWith(
+      'users.dependency.unavailable',
+      expect.objectContaining({ dependency: 'photo_stream' }),
+    );
+  });
+
+  it('refuses to start with an invalid photo size cap', () => {
+    expect(
+      () =>
+        new UserProfileService(
+          { authorize } as unknown as UserReadAccessService,
+          { findProfile, findPhotoRef } as UserProfileReaderPort,
+          { read } as unknown as PhotoStoragePort,
+          { record } as UsersAuditPort,
+          makeConfig({ PHOTO_MAX_BYTES: 0 }),
+          new PhotoStreamService(),
+        ),
+    ).toThrow(/PHOTO_MAX_BYTES/);
   });
 });

@@ -1,4 +1,5 @@
 import type { ExecutionContext } from '@nestjs/common';
+import type { FastifyRequest } from 'fastify';
 import { CsrfOriginVerifier } from '@/core/http/csrf-origin.verifier';
 import { makeConfig } from '@auth/testing/auth-config.fixture';
 import type { OperationRegistryService } from '@/modules/authorization/application/services/operation-registry.service';
@@ -7,6 +8,7 @@ import { AuthorizationUnavailableError } from '@/modules/authorization/domain/er
 import type { DeclarationResolution } from '@/modules/authorization/domain/policies/operation-declaration.policy';
 import {
   AuthorizationGuard,
+  routePatternOf,
   type AuthorizationRequest,
 } from './authorization.guard';
 
@@ -213,5 +215,20 @@ describe('AuthorizationGuard', () => {
         expect.objectContaining({ receipt: '' }),
       );
     });
+  });
+});
+
+describe('routePatternOf', () => {
+  it('uses the declared route pattern, never the concrete URL', () => {
+    expect(
+      routePatternOf({
+        method: 'GET',
+        url: '/users/abc/photo',
+        routeOptions: { url: '/users/:userId/photo' },
+      } as unknown as FastifyRequest),
+    ).toBe('GET /users/:userId/photo');
+    expect(
+      routePatternOf({ method: 'GET', url: '/x' } as unknown as FastifyRequest),
+    ).toBeUndefined();
   });
 });

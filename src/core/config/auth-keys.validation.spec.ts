@@ -195,6 +195,58 @@ describe('validateConfig (startup)', () => {
     },
   );
 
+  it.each([
+    'https://user:pass@api.example.test',
+    'https://user@api.example.test',
+    'https://api.example.test/?a=1',
+    'https://api.example.test?',
+    'https://api.example.test/#frag',
+  ])(
+    'rejects PUBLIC_API_BASE_URL with userinfo, query or fragment: %s',
+    (url) => {
+      expect(() =>
+        validateConfig({ ...BASE_ENV, PUBLIC_API_BASE_URL: url }),
+      ).toThrow(/PUBLIC_API_BASE_URL/);
+    },
+  );
+
+  it('accepts a bare https PUBLIC_API_BASE_URL with a path prefix', () => {
+    expect(
+      validateConfig({
+        ...BASE_ENV,
+        PUBLIC_API_BASE_URL: 'https://api.example.test/v1',
+      }).PUBLIC_API_BASE_URL,
+    ).toBe('https://api.example.test/v1');
+  });
+
+  it('requires an https S3 endpoint in production only', () => {
+    expect(() =>
+      validateConfig({
+        ...PRODUCTION_ENV,
+        PHOTO_STORAGE_S3_ENDPOINT: 'http://minio:9000',
+      }),
+    ).toThrow(/PHOTO_STORAGE_S3_ENDPOINT/);
+    expect(
+      validateConfig({
+        ...PRODUCTION_ENV,
+        PHOTO_STORAGE_S3_ENDPOINT: 'https://s3.example.test',
+      }).PHOTO_STORAGE_S3_ENDPOINT,
+    ).toBe('https://s3.example.test');
+    expect(
+      validateConfig({
+        ...BASE_ENV,
+        PHOTO_STORAGE_S3_ENDPOINT: 'http://minio:9000',
+      }).PHOTO_STORAGE_S3_ENDPOINT,
+    ).toBe('http://minio:9000');
+  });
+
+  it('applies photo size and S3 timeout defaults', () => {
+    const config = validateConfig(BASE_ENV);
+    expect(config.PHOTO_MAX_BYTES).toBe(5 * 1024 * 1024);
+    expect(config.PHOTO_STORAGE_S3_CONNECT_TIMEOUT_MS).toBe(2000);
+    expect(config.PHOTO_STORAGE_S3_REQUEST_TIMEOUT_MS).toBe(5000);
+  });
+
   it('requires PUBLIC_API_BASE_URL in production', () => {
     expect(() =>
       validateConfig({ ...PRODUCTION_ENV, PUBLIC_API_BASE_URL: undefined }),

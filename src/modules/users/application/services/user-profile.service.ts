@@ -22,6 +22,7 @@ import {
   UsersUnavailableError,
   type UsersDependency,
 } from '@/modules/users/domain/errors/users.errors';
+import { isSafePhotoKey } from '@/modules/users/domain/policies/photo-key.policy';
 import { READ_SCOPES } from '@/modules/users/domain/policies/user-read.policy';
 import {
   toPublicProfile,
@@ -34,9 +35,18 @@ import {
   type AuthorizedRead,
   type UserReadContext,
 } from './user-read-access.service';
+import { PhotoStreamService } from './photo-stream.service';
 
 export interface UserPhotoStream {
   readonly body: Readable | Buffer;
+}
+
+function positiveInteger(value: unknown): number {
+  const parsed = Number(value);
+  if (!Number.isInteger(parsed) || parsed <= 0) {
+    throw new Error('PHOTO_MAX_BYTES must be a positive integer');
+  }
+  return parsed;
 }
 
 @Injectable()
@@ -50,7 +60,12 @@ export class UserProfileService {
     @Inject(USERS_AUDIT_PORT)
     private readonly audit: UsersAuditPort,
     private readonly config: ConfigService,
-  ) {}
+    private readonly streams: PhotoStreamService,
+  ) {
+    this.maxPhotoBytes = positiveInteger(config.get('PHOTO_MAX_BYTES'));
+  }
+
+  private readonly maxPhotoBytes: number;
 
   async getProfile(
     context: UserReadContext,
@@ -79,10 +94,34 @@ export class UserProfileService {
     if (key === null) {
       return this.notFound(context, read);
     }
+    if (!isSafePhotoKey(key)) {
+      return this.unavailable(
+        context,
+        read,
+        USERS_DEPENDENCIES.PHOTO_KEY_INVALID,
+      );
+    }
     const result = await this.readPhoto(key);
     if (result.status === 'found') {
+      const body = await this.streams.prime(
+        result.body,
+        this.maxPhotoBytes,
+        () =>
+          this.recordUnavailable(
+            context,
+            read,
+            USERS_DEPENDENCIES.PHOTO_STREAM,
+          ),
+      );
+      if (body === null) {
+        return this.unavailable(
+          context,
+          read,
+          USERS_DEPENDENCIES.PHOTO_STORAGE,
+        );
+      }
       this.recordAllowed(context, read);
-      return { body: result.body };
+      return { body };
     }
     if (result.status === 'not_found') {
       this.audit.record(USERS_AUDIT_EVENTS.PHOTO_MISMATCH, {
@@ -141,12 +180,20 @@ export class UserProfileService {
     read: AuthorizedRead,
     dependency: UsersDependency,
   ): never {
+    this.recordUnavailable(context, read, dependency);
+    throw new UsersUnavailableError(dependency);
+  }
+
+  private recordUnavailable(
+    context: UserReadContext,
+    read: AuthorizedRead,
+    dependency: UsersDependency,
+  ): void {
     this.audit.record(USERS_AUDIT_EVENTS.UNAVAILABLE, {
       ...read.audit,
       dependency,
       outcome: USERS_AUDIT_OUTCOMES.UNAVAILABLE,
       durationMs: elapsedSince(context.startedAt),
     });
-    throw new UsersUnavailableError(dependency);
   }
 }

@@ -39,15 +39,38 @@ describe('InMemoryUserReadLimiter', () => {
     expect(limiter.consume('a', 'foreign', after)).toEqual({ allowed: true });
   });
 
-  it('sweeps idle keys when many actors are tracked', () => {
+  it('expires hits exactly at the 60s window and reports Retry-After', () => {
     const limiter = new InMemoryUserReadLimiter();
     const start = new Date('2026-01-01T00:00:00.000Z');
-    for (let i = 0; i < 10_001; i += 1) {
+    for (let i = 0; i < 120; i += 1) {
+      limiter.consume('a', 'self', new Date(start.getTime() + i * 100));
+    }
+    expect(
+      limiter.consume('a', 'self', new Date(start.getTime() + 30_000)),
+    ).toEqual({ allowed: false, retryAfterSeconds: 30 });
+    expect(
+      limiter.consume('a', 'self', new Date(start.getTime() + 59_999)),
+    ).toEqual({ allowed: false, retryAfterSeconds: 1 });
+    expect(
+      limiter.consume('a', 'self', new Date(start.getTime() + 60_000)),
+    ).toEqual({ allowed: true });
+  });
+
+  it('sweeps idle keys at most once per window', () => {
+    const limiter = new InMemoryUserReadLimiter();
+    const start = new Date('2026-01-01T00:01:00.000Z');
+    for (let i = 0; i < 500; i += 1) {
       limiter.consume(`user-${i}`, 'self', start);
     }
-    const later = new Date(start.getTime() + 120_000);
-    expect(limiter.consume('fresh', 'self', later)).toEqual({ allowed: true });
-    expect(limiter.consume('fresh', 'self', later)).toEqual({ allowed: true });
+    expect(limiter.trackedKeys).toBe(500);
+    const midWindow = new Date(start.getTime() + 30_000);
+    limiter.consume('fresh', 'self', midWindow);
+    expect(limiter.trackedKeys).toBe(501);
+    const afterWindow = new Date(start.getTime() + 60_001);
+    limiter.consume('fresh', 'self', afterWindow);
+    expect(limiter.trackedKeys).toBe(1);
+    limiter.consume('other', 'foreign', afterWindow);
+    expect(limiter.trackedKeys).toBe(2);
   });
 });
 

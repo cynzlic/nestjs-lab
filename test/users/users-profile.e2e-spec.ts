@@ -46,7 +46,30 @@ const TARGET_EMAIL = 'bob.target@example.com';
 const TARGET_NAME = 'Bobby Targetname';
 const PHOTO_KEY = 'photos/internal-bucket-key-7f3a.webp';
 
-type StorageMode = 'normal' | 'unavailable' | 'throws' | 'stream';
+type StorageMode =
+  | 'normal'
+  | 'unavailable'
+  | 'throws'
+  | 'stream'
+  | 'fail-before-first-byte'
+  | 'fail-after-first-byte';
+
+const STREAM_FAILURE =
+  'ECONNRESET reading photos/internal-bucket-key from 10.0.0.5';
+
+function failingStream(chunks: Buffer[]): Readable {
+  let index = 0;
+  return new Readable({
+    read() {
+      if (index < chunks.length) {
+        this.push(chunks[index]);
+        index += 1;
+        return;
+      }
+      this.destroy(new Error(STREAM_FAILURE));
+    },
+  });
+}
 
 class FakePhotoStorage implements PhotoStoragePort {
   readonly objects = new Map<string, Buffer>();
@@ -66,10 +89,20 @@ class FakePhotoStorage implements PhotoStoragePort {
     if (body === undefined) {
       return Promise.resolve({ status: 'not_found' });
     }
-    return Promise.resolve({
-      status: 'found',
-      body: this.mode === 'stream' ? Readable.from([body]) : body,
-    });
+    return Promise.resolve({ status: 'found', body: this.bodyFor(body) });
+  }
+
+  private bodyFor(body: Buffer): Readable | Buffer {
+    if (this.mode === 'stream') {
+      return Readable.from([body]);
+    }
+    if (this.mode === 'fail-before-first-byte') {
+      return failingStream([]);
+    }
+    if (this.mode === 'fail-after-first-byte') {
+      return failingStream([body.subarray(0, 4)]);
+    }
+    return body;
   }
 
   delete(): Promise<{ status: 'deleted' }> {
@@ -180,7 +213,7 @@ describe('GET /users/{userId} and /users/{userId}/photo (integration)', () => {
     rbacDown = false;
     rbacCalls = [];
     h = await createAuthHttpHarness(
-      { PUBLIC_API_BASE_URL: BASE_URL },
+      { PUBLIC_API_BASE_URL: BASE_URL, PHOTO_MAX_BYTES: '1024' },
       {
         imports: [UsersModule],
         fastify: FASTIFY_SERVER_OPTIONS,
@@ -236,6 +269,22 @@ describe('GET /users/{userId} and /users/{userId}/photo (integration)', () => {
       expect(rbacCalls).toEqual([]);
     });
 
+    it.each(['', '/photo'])(
+      'rejects a malformed id on HEAD%s with 400 before authentication',
+      async (suffix) => {
+        const res = await h.request('HEAD', `/users/bad.id${suffix}`, {});
+        expect(res.statusCode).toBe(400);
+        expect(rbacCalls).toEqual([]);
+        expect(storage.reads).toEqual([]);
+      },
+    );
+
+    it('requires authentication for HEAD with a valid id', async () => {
+      const res = await h.request('HEAD', `/users/${actorId}/photo`, {});
+      expect(res.statusCode).toBe(401);
+      expect(storage.reads).toEqual([]);
+    });
+
     it('accepts a 128-character id and proceeds to authentication', async () => {
       const res = await get(`/users/${'a'.repeat(USER_ID_MAX_LENGTH)}`, null);
       expectError(res, 401, 'invalid_session');
@@ -286,7 +335,10 @@ describe('GET /users/{userId} and /users/{userId}/photo (integration)', () => {
           permission: 'users',
           action: 'read',
           actorUserId: actorId,
+          route:
+            suffix === '' ? 'GET /users/:userId' : 'GET /users/:userId/photo',
         });
+        expect(JSON.stringify(denied)).not.toContain('targetUserId');
       },
     );
 
@@ -599,6 +651,62 @@ describe('GET /users/{userId} and /users/{userId}/photo (integration)', () => {
       ]);
     });
 
+    it('returns a clean 503 when the stream fails before the first byte', async () => {
+      storage.mode = 'fail-before-first-byte';
+      const res = await get(`/users/${actorId}/photo`);
+      expectError(res, 503, 'service_unavailable');
+      expect(res.headers['content-type']).toContain('application/json');
+      expect(res.body).not.toContain('ECONNRESET');
+      expect(usersEvents('users.dependency.unavailable')[0]).toMatchObject({
+        dependency: 'photo_storage',
+        targetUserId: actorId,
+      });
+      expect(usersEvents('users.read.allowed')).toEqual([]);
+      expect(h.logs.lines.join('\n')).not.toContain('ECONNRESET');
+    });
+
+    it('audits and aborts when the stream fails after the first byte', async () => {
+      storage.mode = 'fail-after-first-byte';
+      const res = await get(`/users/${actorId}/photo`).catch(() => null);
+      if (res !== null) {
+        expect(res.statusCode).toBe(200);
+        expect(res.rawPayload.equals(PHOTO_BYTES)).toBe(false);
+        expect(res.body).not.toContain('ECONNRESET');
+      }
+      await new Promise((resolve) => setImmediate(resolve));
+      expect(usersEvents('users.dependency.unavailable')).toEqual([
+        expect.objectContaining({
+          dependency: 'photo_stream',
+          outcome: 'unavailable',
+        }) as Record<string, unknown>,
+      ]);
+      expect(h.logs.lines.join('\n')).not.toContain('ECONNRESET');
+    });
+
+    it('returns 503 when the stored object exceeds the size cap', async () => {
+      storage.objects.set(PHOTO_KEY, Buffer.alloc(2048, 1));
+      const res = await get(`/users/${actorId}/photo`);
+      expectError(res, 503, 'service_unavailable');
+      expect(usersEvents('users.dependency.unavailable')[0]).toMatchObject({
+        dependency: 'photo_storage',
+      });
+    });
+
+    it('fails closed on an unsafe stored photo_key without calling storage', async () => {
+      grant(actorId, 'users@read_any');
+      const target = seedTarget(USER_STATUSES.ACTIVE, '../../etc/passwd');
+      const res = await get(`/users/${target}/photo`);
+      expectError(res, 503, 'service_unavailable');
+      expect(res.body).not.toContain('passwd');
+      expect(storage.reads).toEqual([]);
+      expect(usersEvents('users.photo.mismatch')).toEqual([]);
+      expect(usersEvents('users.dependency.unavailable')[0]).toMatchObject({
+        dependency: 'photo_key_invalid',
+        targetUserId: target,
+      });
+      expect(h.logs.lines.join('\n')).not.toContain('passwd');
+    });
+
     it.each<StorageMode>(['unavailable', 'throws'])(
       'returns 503 when storage is %s',
       async (mode) => {
@@ -658,6 +766,30 @@ describe('GET /users/{userId} and /users/{userId}/photo (integration)', () => {
       const target = seedTarget();
       const res = await get(`/users/${target}`);
       expect(res.statusCode).toBe(200);
+    });
+  });
+
+  describe('429 does not reveal target existence', () => {
+    it('answers identically for existing and non-existent foreign targets', async () => {
+      grant(actorId, 'users@read_any');
+      const target = seedTarget();
+      for (let index = 0; index < 60; index += 1) {
+        await get(`/users/${target}`);
+      }
+      const existing = await get(`/users/${target}`);
+      const missing = await get(`/users/${randomUUID()}`);
+      const pick = (res: Response) => ({
+        status: res.statusCode,
+        body: res.body,
+        retryAfter: res.headers['retry-after'],
+        contentType: res.headers['content-type'],
+        cacheControl: res.headers['cache-control'],
+        headerNames: Object.keys(res.headers)
+          .filter((name) => name !== 'date')
+          .sort(),
+      });
+      expect(existing.statusCode).toBe(429);
+      expect(pick(missing)).toEqual(pick(existing));
     });
   });
 

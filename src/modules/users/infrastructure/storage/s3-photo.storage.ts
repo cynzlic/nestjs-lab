@@ -36,25 +36,32 @@ export class S3PhotoStorage implements PhotoStoragePort {
   constructor(
     private readonly client: Pick<S3Client, 'send'>,
     private readonly bucket: string,
+    private readonly maxBytes: number,
   ) {}
 
   async read(key: string): Promise<PhotoReadResult> {
     if (!isSafePhotoKey(key)) {
-      return { status: 'not_found' };
+      return { status: 'unavailable' };
     }
     try {
       const response = await this.client.send(
         new GetObjectCommand({ Bucket: this.bucket, Key: key }),
       );
       const body: unknown = response.Body;
+      if ((response.ContentLength ?? 0) > this.maxBytes) {
+        if (body instanceof Readable) {
+          body.destroy();
+        }
+        return { status: 'unavailable' };
+      }
       if (body instanceof Readable) {
         return { status: 'found', body };
       }
       if (isByteStream(body)) {
-        return {
-          status: 'found',
-          body: Buffer.from(await body.transformToByteArray()),
-        };
+        const bytes = Buffer.from(await body.transformToByteArray());
+        return bytes.length > this.maxBytes
+          ? { status: 'unavailable' }
+          : { status: 'found', body: bytes };
       }
       return { status: 'unavailable' };
     } catch (error) {

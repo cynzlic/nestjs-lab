@@ -23,7 +23,7 @@ describe('FsPhotoStorage', () => {
     mkdirSync(join(root, 'photos'), { recursive: true });
     writeFileSync(join(root, 'photos', 'a.webp'), 'bytes');
     writeFileSync(join(parent, 'secret'), 'outside');
-    storage = new FsPhotoStorage(root);
+    storage = new FsPhotoStorage(root, 16);
   });
 
   afterEach(() => {
@@ -46,13 +46,20 @@ describe('FsPhotoStorage', () => {
     'refuses traversal key %s',
     async (key) => {
       await expect(storage.read(key)).resolves.toEqual({
-        status: 'not_found',
+        status: 'unavailable',
       });
       await expect(storage.delete(key)).resolves.toEqual({
         status: 'deleted',
       });
     },
   );
+
+  it('refuses objects above the size cap', async () => {
+    writeFileSync(join(root, 'photos', 'big.webp'), Buffer.alloc(17));
+    await expect(storage.read('photos/big.webp')).resolves.toEqual({
+      status: 'unavailable',
+    });
+  });
 
   it('reports read errors other than ENOENT as unavailable', async () => {
     await expect(storage.read('photos')).resolves.toEqual({
@@ -78,14 +85,14 @@ describe('FsPhotoStorage', () => {
   it('is healthy only when the root directory exists', async () => {
     await expect(storage.isHealthy()).resolves.toBe(true);
     await expect(
-      new FsPhotoStorage(join(parent, 'missing')).isHealthy(),
+      new FsPhotoStorage(join(parent, 'missing'), 16).isHealthy(),
     ).resolves.toBe(false);
   });
 });
 
 describe('S3PhotoStorage', () => {
   const send = jest.fn<Promise<unknown>, [unknown]>();
-  const storage = new S3PhotoStorage({ send } as never, 'bucket');
+  const storage = new S3PhotoStorage({ send } as never, 'bucket', 16);
 
   beforeEach(() => send.mockReset());
 
@@ -111,6 +118,23 @@ describe('S3PhotoStorage', () => {
     expect(result.status === 'found' && result.body).toEqual(
       Buffer.from([1, 2]),
     );
+  });
+
+  it('refuses objects whose ContentLength exceeds the cap', async () => {
+    const body = Readable.from([Buffer.alloc(1)]);
+    send.mockResolvedValue({ Body: body, ContentLength: 17 });
+    await expect(storage.read('k')).resolves.toEqual({
+      status: 'unavailable',
+    });
+    expect(body.destroyed).toBe(true);
+    send.mockResolvedValue({
+      Body: {
+        transformToByteArray: () => Promise.resolve(new Uint8Array(17)),
+      },
+    });
+    await expect(storage.read('k')).resolves.toEqual({
+      status: 'unavailable',
+    });
   });
 
   it('treats a missing body as unavailable', async () => {
@@ -139,7 +163,7 @@ describe('S3PhotoStorage', () => {
 
   it('never sends unsafe keys', async () => {
     await expect(storage.read('../x')).resolves.toEqual({
-      status: 'not_found',
+      status: 'unavailable',
     });
     await expect(storage.delete('../x')).resolves.toEqual({
       status: 'deleted',
@@ -173,6 +197,9 @@ describe('createPhotoStorage', () => {
     PHOTO_STORAGE_S3_BUCKET: 'bucket',
     PHOTO_STORAGE_S3_ACCESS_KEY_ID: 'id',
     PHOTO_STORAGE_S3_SECRET_ACCESS_KEY: 'secret',
+    PHOTO_STORAGE_S3_CONNECT_TIMEOUT_MS: 2000,
+    PHOTO_STORAGE_S3_REQUEST_TIMEOUT_MS: 5000,
+    PHOTO_MAX_BYTES: 1024,
   };
 
   it('creates the local driver outside production', () => {
@@ -181,6 +208,7 @@ describe('createPhotoStorage', () => {
         makeConfig({
           PHOTO_STORAGE_DRIVER: 'fs',
           PHOTO_STORAGE_FS_ROOT: './var/photos',
+          PHOTO_MAX_BYTES: 1024,
           NODE_ENV: 'development',
         }),
       ),
@@ -217,5 +245,13 @@ describe('createPhotoStorage', () => {
       createPhotoStorage(makeConfig({ ...s3, PHOTO_STORAGE_S3_BUCKET: '' })),
     ).toThrow(/PHOTO_STORAGE_S3_BUCKET/);
     expect(() => createPhotoStorage(makeConfig({}))).toThrow(/not configured/);
+    expect(() =>
+      createPhotoStorage(
+        makeConfig({ ...s3, PHOTO_STORAGE_S3_REQUEST_TIMEOUT_MS: -1 }),
+      ),
+    ).toThrow(/PHOTO_STORAGE_S3_REQUEST_TIMEOUT_MS/);
+    expect(() =>
+      createPhotoStorage(makeConfig({ ...s3, PHOTO_MAX_BYTES: 'lots' })),
+    ).toThrow(/PHOTO_MAX_BYTES/);
   });
 });

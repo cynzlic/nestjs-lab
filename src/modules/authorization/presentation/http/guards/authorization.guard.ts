@@ -55,6 +55,11 @@ function receiptHeader(
   return value;
 }
 
+export function routePatternOf(request: FastifyRequest): string | undefined {
+  const pattern = request.routeOptions?.url;
+  return pattern === undefined ? undefined : `${request.method} ${pattern}`;
+}
+
 @Injectable()
 export class AuthorizationGuard implements CanActivate {
   constructor(
@@ -95,6 +100,7 @@ export class AuthorizationGuard implements CanActivate {
           : undefined,
       csrfPassed: this.csrf.isAllowed(request),
       ip: request.ip,
+      route: routePatternOf(request),
     });
     request.authorization = grant;
     if (grant.mode === 'session') {

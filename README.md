@@ -111,10 +111,23 @@ Rate limits:
 - `POST /auth/login` and `POST /auth/refresh`: 30 requests per minute per IP.
 - Login also blocks an email + IP pair after 5 failed checks in 15 minutes.
 
+### User profiles
+
+| Endpoint                     | Permission                                    | Success                                                                                   |
+| ---------------------------- | --------------------------------------------- | ----------------------------------------------------------------------------------------- |
+| `GET /users/{userId}`       | `users@read`, plus `users@read_any` if foreign | `200 { id, email, displayName, photoUrl, status, createdAt, updatedAt }`                  |
+| `GET /users/{userId}/photo` | `users@read`, plus `users@read_any` if foreign | `200` WebP bytes (`Content-Type: image/webp`, `Cache-Control: private, max-age=300`) |
+
+`userId` must be 1–128 characters of `[A-Za-z0-9_-]` (`400` before authentication). Permissions are checked before the target is looked up, so `403` never reveals whether a user exists.
+
+Rate limits per caller: 120 requests/minute for their own profile and photo, 60 requests/minute for other users (`429` with `Retry-After`). **The limiter is in-memory and per process**: with several instances each one keeps its own budget, so the effective limit grows with the instance count. Replace the `USER_READ_LIMITER_PORT` adapter with a shared store before scaling out.
+
+Photo storage is S3-compatible in production (`PHOTO_STORAGE_DRIVER=s3`); `fs` is for single-instance development only and is rejected when `NODE_ENV=production`. See `.env.example` for the `PUBLIC_API_BASE_URL`, `PHOTO_STORAGE_*` and `PHOTO_MAX_BYTES` settings.
+
 ### Health
 
 - `GET /health`: liveness; returns an empty result unless `HEALTH_CHECK_ENABLED=true`.
-- `GET /health/ready`: readiness; fails if the auth keys are invalid or the database is unreachable.
+- `GET /health/ready`: readiness; fails if the auth keys are invalid, the database is unreachable or photo storage is unreachable.
 
 ## Testing
 

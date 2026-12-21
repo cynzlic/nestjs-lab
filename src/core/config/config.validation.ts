@@ -67,6 +67,9 @@ export const configValidationSchema = Joi.object<Config>({
 
   PUBLIC_API_BASE_URL: Joi.string()
     .uri({ scheme: ['https'] })
+    .custom((value: string, helpers) =>
+      isBareHttpsBase(value) ? value : helpers.error('any.invalid'),
+    )
     .when('NODE_ENV', {
       is: 'production',
       then: Joi.required(),
@@ -82,7 +85,11 @@ export const configValidationSchema = Joi.object<Config>({
   PHOTO_STORAGE_FS_ROOT: Joi.string().default('./var/photos'),
   PHOTO_STORAGE_S3_ENDPOINT: Joi.string()
     .uri({ scheme: ['http', 'https'] })
-    .optional(),
+    .optional()
+    .when('NODE_ENV', {
+      is: 'production',
+      then: Joi.string().uri({ scheme: ['https'] }),
+    }),
   PHOTO_STORAGE_S3_REGION: Joi.string().when('PHOTO_STORAGE_DRIVER', {
     is: 's3',
     then: Joi.required(),
@@ -100,7 +107,38 @@ export const configValidationSchema = Joi.object<Config>({
     { is: 's3', then: Joi.required() },
   ),
   PHOTO_STORAGE_S3_FORCE_PATH_STYLE: Joi.boolean().default(false),
+  PHOTO_STORAGE_S3_CONNECT_TIMEOUT_MS: Joi.number()
+    .integer()
+    .positive()
+    .default(2000),
+  PHOTO_STORAGE_S3_REQUEST_TIMEOUT_MS: Joi.number()
+    .integer()
+    .positive()
+    .default(5000),
+  PHOTO_MAX_BYTES: Joi.number()
+    .integer()
+    .positive()
+    .max(50 * 1024 * 1024)
+    .default(5 * 1024 * 1024),
 });
+
+function isBareHttpsBase(value: string): boolean {
+  if (/[?#@]/.test(value)) {
+    return false;
+  }
+  try {
+    const url = new URL(value);
+    return (
+      url.protocol === 'https:' &&
+      url.username === '' &&
+      url.password === '' &&
+      url.search === '' &&
+      url.hash === ''
+    );
+  } catch {
+    return false;
+  }
+}
 
 export function validateConfig(
   rawEnv: Record<string, unknown>,

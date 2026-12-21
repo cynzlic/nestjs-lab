@@ -127,7 +127,7 @@ export interface AuthHttpHarness {
   close(): Promise<void>;
 }
 
-export type HttpMethod = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
+export type HttpMethod = 'GET' | 'HEAD' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
 
 export interface HarnessExtras {
   controllers?: Type<unknown>[];

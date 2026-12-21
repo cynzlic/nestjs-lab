@@ -9,18 +9,22 @@ import {
   type ReadScope,
 } from '@/modules/users/domain/policies/user-read.policy';
 
-const SWEEP_THRESHOLD = 10_000;
-
 @Injectable()
 export class InMemoryUserReadLimiter implements UserReadLimiterPort {
   private readonly hits = new Map<string, number[]>();
   private readonly windowMs = READ_RATE_WINDOW_SEC * 1000;
+  private lastSweepAt = 0;
+
+  get trackedKeys(): number {
+    return this.hits.size;
+  }
 
   consume(
     actorUserId: string,
     scope: ReadScope,
     now: Date = new Date(),
   ): ReadLimitDecision {
+    this.sweepIfDue(now);
     const key = `${scope}\u0000${actorUserId}`;
     const recent = this.recent(key, now);
     const limit = READ_RATE_LIMITS[scope];
@@ -37,15 +41,20 @@ export class InMemoryUserReadLimiter implements UserReadLimiterPort {
     }
     recent.push(now.getTime());
     this.hits.set(key, recent);
-    if (this.hits.size > SWEEP_THRESHOLD) {
-      this.sweep(now);
-    }
     return { allowed: true };
   }
 
   private recent(key: string, now: Date): number[] {
     const cutoff = now.getTime() - this.windowMs;
     return (this.hits.get(key) ?? []).filter((at) => at > cutoff);
+  }
+
+  private sweepIfDue(now: Date): void {
+    if (now.getTime() - this.lastSweepAt < this.windowMs) {
+      return;
+    }
+    this.lastSweepAt = now.getTime();
+    this.sweep(now);
   }
 
   private sweep(now: Date): void {

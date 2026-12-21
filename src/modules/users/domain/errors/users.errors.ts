@@ -4,6 +4,8 @@ export const USERS_DEPENDENCIES = {
   USERS_DB: 'users_db',
   PHOTO_STORAGE: 'photo_storage',
   PHOTO_MISMATCH: 'photo_mismatch',
+  PHOTO_KEY_INVALID: 'photo_key_invalid',
+  PHOTO_STREAM: 'photo_stream',
 } as const;
 
 export type UsersDependency = ValueOf<typeof USERS_DEPENDENCIES>;

@@ -35,6 +35,7 @@ export interface AuthorizationInput {
   readonly receipt: string | undefined;
   readonly csrfPassed: boolean;
   readonly ip?: string;
+  readonly route?: string;
 }
 
 interface GrantBase {
@@ -100,6 +101,7 @@ export class RequestAuthorizationService {
     const decision = await this.decide(input, userId, required);
     const fields = {
       ...base,
+      route: input.route,
       actorUserId: userId,
       permission: required.permission,
       action: required.action,
@@ -193,6 +195,7 @@ export class RequestAuthorizationService {
       this.audit.record(AUTHORIZATION_AUDIT_EVENTS.SESSION_REJECTED, {
         requestId: input.requestId,
         operation: input.operation.name,
+        route: input.route,
         decision: AUTHORIZATION_DECISIONS.DENY,
       });
       throw error;
@@ -206,6 +209,7 @@ export class RequestAuthorizationService {
     this.audit.record(AUTHORIZATION_AUDIT_EVENTS.CSRF_REJECTED, {
       requestId: input.requestId,
       operation: input.operation.name,
+      route: input.route,
       actorUserId,
       decision: AUTHORIZATION_DECISIONS.DENY,
     });
@@ -234,6 +238,7 @@ export class RequestAuthorizationService {
     this.audit.record(AUTHORIZATION_AUDIT_EVENTS.UNAVAILABLE, {
       requestId: input.requestId,
       operation: input.operation.name,
+      route: input.route,
       dependency,
       ...extra,
     });

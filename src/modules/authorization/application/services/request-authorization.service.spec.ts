@@ -281,4 +281,36 @@ describe('RequestAuthorizationService', () => {
       expect(authenticate).not.toHaveBeenCalled();
     });
   });
+
+  describe('audit route', () => {
+    it('records the route pattern on permission denials without target ids', async () => {
+      decide.mockResolvedValue({ allowed: false, policyVersion: '7' });
+      await expect(
+        service.authorize(input({ route: 'GET /users/:userId' })),
+      ).rejects.toBeInstanceOf(PermissionDeniedError);
+      const [, fields] = audit.record.mock.calls[0] as [
+        string,
+        Record<string, unknown>,
+      ];
+      expect(fields).toMatchObject({
+        route: 'GET /users/:userId',
+        operation: 'users.delete',
+        permission: 'users',
+        action: 'delete',
+      });
+      expect(fields).not.toHaveProperty('targetUserId');
+      expect(fields).not.toHaveProperty('resourceId');
+    });
+
+    it('records the route pattern on session rejections', async () => {
+      authenticate.mockRejectedValue(new InvalidSessionError());
+      await expect(
+        service.authorize(input({ route: 'GET /users/:userId/photo' })),
+      ).rejects.toBeInstanceOf(InvalidSessionError);
+      expect(audit.record).toHaveBeenCalledWith(
+        'authz.session.rejected',
+        expect.objectContaining({ route: 'GET /users/:userId/photo' }),
+      );
+    });
+  });
 });
