@@ -28,6 +28,7 @@
     "test:e2e:cov": "jest --config ./test/jest-e2e.json --coverage"
   },
   "dependencies": {
+    "@aws-sdk/client-s3": "^3.1194.0",
     "@fastify/compress": "^8.3.1",
     "@fastify/cookie": "^11.0.2",
     "@fastify/helmet": "^13.2.0",

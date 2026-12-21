@@ -6,6 +6,7 @@ import {
   Column,
   CreateDateColumn,
   Index,
+  UpdateDateColumn,
 } from 'typeorm';
 
 export const USER_STATUSES = {
@@ -40,6 +41,15 @@ export class UserEntity {
   @Column({ type: 'enum', enum: USER_STATUSES })
   status!: UserStatus;
 
+  @Column({ name: 'display_name', type: 'varchar', length: 80, nullable: true })
+  displayName!: string | null;
+
+  @Column({ name: 'photo_key', type: 'varchar', length: 512, nullable: true })
+  photoKey!: string | null;
+
   @CreateDateColumn({ name: 'created_at', type: 'timestamptz' })
   createdAt!: Date;
+
+  @UpdateDateColumn({ name: 'updated_at', type: 'timestamptz' })
+  updatedAt!: Date;
 }

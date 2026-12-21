@@ -64,6 +64,42 @@ export const configValidationSchema = Joi.object<Config>({
     .default('http://localhost:3000'),
   SMTP_HOST: Joi.string().hostname().default('localhost'),
   SMTP_PORT: Joi.number().port().default(1025),
+
+  PUBLIC_API_BASE_URL: Joi.string()
+    .uri({ scheme: ['https'] })
+    .when('NODE_ENV', {
+      is: 'production',
+      then: Joi.required(),
+      otherwise: Joi.optional().default('https://localhost:3000'),
+    }),
+  PHOTO_STORAGE_DRIVER: Joi.string()
+    .valid('s3', 'fs')
+    .when('NODE_ENV', {
+      is: 'production',
+      then: Joi.invalid('fs').required(),
+      otherwise: Joi.optional().default('fs'),
+    }),
+  PHOTO_STORAGE_FS_ROOT: Joi.string().default('./var/photos'),
+  PHOTO_STORAGE_S3_ENDPOINT: Joi.string()
+    .uri({ scheme: ['http', 'https'] })
+    .optional(),
+  PHOTO_STORAGE_S3_REGION: Joi.string().when('PHOTO_STORAGE_DRIVER', {
+    is: 's3',
+    then: Joi.required(),
+  }),
+  PHOTO_STORAGE_S3_BUCKET: Joi.string().when('PHOTO_STORAGE_DRIVER', {
+    is: 's3',
+    then: Joi.required(),
+  }),
+  PHOTO_STORAGE_S3_ACCESS_KEY_ID: Joi.string().when('PHOTO_STORAGE_DRIVER', {
+    is: 's3',
+    then: Joi.required(),
+  }),
+  PHOTO_STORAGE_S3_SECRET_ACCESS_KEY: Joi.string().when(
+    'PHOTO_STORAGE_DRIVER',
+    { is: 's3', then: Joi.required() },
+  ),
+  PHOTO_STORAGE_S3_FORCE_PATH_STYLE: Joi.boolean().default(false),
 });
 
 export function validateConfig(

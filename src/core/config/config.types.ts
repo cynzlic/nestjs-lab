@@ -41,4 +41,14 @@ export interface Config {
   APP_PUBLIC_URL: string;
   SMTP_HOST: string;
   SMTP_PORT: number;
+
+  PUBLIC_API_BASE_URL: string;
+  PHOTO_STORAGE_DRIVER: 's3' | 'fs';
+  PHOTO_STORAGE_FS_ROOT?: string;
+  PHOTO_STORAGE_S3_ENDPOINT?: string;
+  PHOTO_STORAGE_S3_REGION?: string;
+  PHOTO_STORAGE_S3_BUCKET?: string;
+  PHOTO_STORAGE_S3_ACCESS_KEY_ID?: string;
+  PHOTO_STORAGE_S3_SECRET_ACCESS_KEY?: string;
+  PHOTO_STORAGE_S3_FORCE_PATH_STYLE?: boolean;
 }

@@ -18,6 +18,17 @@ const BASE_ENV = {
   ...TEST_AUTH_ENV,
 };
 
+const PRODUCTION_ENV = {
+  ...BASE_ENV,
+  NODE_ENV: 'production',
+  PUBLIC_API_BASE_URL: 'https://api.example.test',
+  PHOTO_STORAGE_DRIVER: 's3',
+  PHOTO_STORAGE_S3_REGION: 'eu-central-1',
+  PHOTO_STORAGE_S3_BUCKET: 'photos',
+  PHOTO_STORAGE_S3_ACCESS_KEY_ID: 'access-key-id',
+  PHOTO_STORAGE_S3_SECRET_ACCESS_KEY: 'secret-access-key',
+};
+
 describe('findAuthKeyProblems', () => {
   it('accepts three distinct random keys of at least 32 bytes', () => {
     expect(findAuthKeyProblems(TEST_AUTH_ENV)).toEqual([]);
@@ -147,14 +158,47 @@ describe('validateConfig (startup)', () => {
   it('refuses to publish OpenAPI in production', () => {
     expect(() =>
       validateConfig({
-        ...BASE_ENV,
-        NODE_ENV: 'production',
+        ...PRODUCTION_ENV,
         OPENAPI_ENABLED: 'true',
       }),
     ).toThrow(/OPENAPI_ENABLED/);
-    expect(
-      validateConfig({ ...BASE_ENV, NODE_ENV: 'production' }).OPENAPI_ENABLED,
-    ).toBe(false);
+    expect(validateConfig(PRODUCTION_ENV).OPENAPI_ENABLED).toBe(false);
+  });
+
+  it('defaults photo storage to the local driver outside production', () => {
+    const config = validateConfig(BASE_ENV);
+    expect(config.PHOTO_STORAGE_DRIVER).toBe('fs');
+    expect(config.PUBLIC_API_BASE_URL).toMatch(/^https:\/\//);
+  });
+
+  it('refuses the local photo storage driver in production', () => {
+    expect(() =>
+      validateConfig({ ...PRODUCTION_ENV, PHOTO_STORAGE_DRIVER: 'fs' }),
+    ).toThrow(/PHOTO_STORAGE_DRIVER/);
+  });
+
+  it('requires S3 settings when the S3 driver is selected', () => {
+    expect(() =>
+      validateConfig({
+        ...PRODUCTION_ENV,
+        PHOTO_STORAGE_S3_BUCKET: undefined,
+      }),
+    ).toThrow(/PHOTO_STORAGE_S3_BUCKET/);
+  });
+
+  it.each(['http://api.example.test', 'not a url'])(
+    'rejects a non-https PUBLIC_API_BASE_URL %s',
+    (url) => {
+      expect(() =>
+        validateConfig({ ...BASE_ENV, PUBLIC_API_BASE_URL: url }),
+      ).toThrow(/PUBLIC_API_BASE_URL/);
+    },
+  );
+
+  it('requires PUBLIC_API_BASE_URL in production', () => {
+    expect(() =>
+      validateConfig({ ...PRODUCTION_ENV, PUBLIC_API_BASE_URL: undefined }),
+    ).toThrow(/PUBLIC_API_BASE_URL/);
   });
 
   it('accepts a list of exact trusted origins', () => {
