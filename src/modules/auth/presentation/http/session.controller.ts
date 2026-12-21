@@ -39,7 +39,7 @@ export class SessionController {
   ) {}
 
   @Get('me')
-  @Operation({ name: 'auth.me', permission: 'profile@read' })
+  @Operation({ name: 'auth.me', permission: 'users@read' })
   me(@CurrentUserId() userId: string): Promise<CurrentUserProfile> {
     return this.currentUser.getProfile(userId);
   }

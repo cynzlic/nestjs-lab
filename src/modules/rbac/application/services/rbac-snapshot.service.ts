@@ -1,5 +1,10 @@
 import { Inject, Injectable } from '@nestjs/common';
 import {
+  RBAC_AUDIT_EVENTS,
+  RBAC_AUDIT_PORT,
+  type RbacAuditPort,
+} from '@/modules/rbac/application/ports/rbac-audit.port';
+import {
   RBAC_POLICY_STORE_PORT,
   type RbacPolicyStorePort,
 } from '@/modules/rbac/application/ports/rbac-policy-store.port';
@@ -26,14 +31,29 @@ export class RbacSnapshotService {
   constructor(
     @Inject(RBAC_POLICY_STORE_PORT)
     private readonly store: RbacPolicyStorePort,
+    @Inject(RBAC_AUDIT_PORT)
+    private readonly audit: RbacAuditPort,
   ) {}
 
+  isLoaded(): boolean {
+    return this.snapshot !== null;
+  }
+
   async current(): Promise<RbacSnapshot> {
-    const version = await this.readVersion();
-    if (this.snapshot?.version === version) {
-      return this.snapshot;
+    try {
+      const version = await this.readVersion();
+      if (this.snapshot?.version === version) {
+        return this.snapshot;
+      }
+      return await this.reload(version);
+    } catch (error) {
+      const reason =
+        error instanceof RbacPolicyUnavailableError
+          ? error.reason
+          : 'store_failure';
+      this.audit.record(RBAC_AUDIT_EVENTS.SNAPSHOT_FAILED, { reason });
+      throw error;
     }
-    return this.reload(version);
   }
 
   private reload(version: string): Promise<RbacSnapshot> {
@@ -52,10 +72,10 @@ export class RbacSnapshotService {
   private async load(expectedVersion: string): Promise<RbacSnapshot> {
     let version = expectedVersion;
     for (let attempt = 0; attempt < SNAPSHOT_LOAD_ATTEMPTS; attempt += 1) {
-      const grants = await this.guard(() => this.store.readGrants());
+      const data = await this.guard(() => this.store.readPolicy());
       const confirmed = await this.readVersion();
       if (confirmed === version) {
-        return this.swap(buildRbacSnapshot(version, grants));
+        return this.swap(buildRbacSnapshot(version, data));
       }
       version = confirmed;
     }
@@ -65,6 +85,9 @@ export class RbacSnapshotService {
   private swap(candidate: RbacSnapshot): RbacSnapshot {
     if (isNewerPolicyVersion(candidate.version, this.snapshot?.version)) {
       this.snapshot = candidate;
+      this.audit.record(RBAC_AUDIT_EVENTS.SNAPSHOT_RELOADED, {
+        policyVersion: candidate.version,
+      });
     }
     return candidate;
   }

@@ -1,14 +1,13 @@
 import { Injectable, ServiceUnavailableException } from '@nestjs/common';
 import { DataSource } from 'typeorm';
 import { isDatabaseUnavailableError } from '@/core/database/database-availability';
-import type { RoleName } from '@/modules/rbac/domain/entities/role.entity';
 import { UserRoleEntity } from '@/modules/rbac/domain/entities/user-role.entity';
 
 @Injectable()
 export class RoleQueryService {
   constructor(private readonly dataSource: DataSource) {}
 
-  async findRoleNames(userId: string): Promise<RoleName[]> {
+  async findRoleNames(userId: string): Promise<string[]> {
     try {
       const assignments = await this.dataSource
         .getRepository(UserRoleEntity)

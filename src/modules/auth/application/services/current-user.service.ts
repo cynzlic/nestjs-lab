@@ -1,5 +1,4 @@
 import { Injectable } from '@nestjs/common';
-import type { RoleName } from '@/modules/rbac/domain/entities/role.entity';
 import { RoleQueryService } from '@/modules/rbac/application/services/role-query.service';
 import { InvalidSessionError } from '@auth/domain/errors/auth.errors';
 import { isUserActive } from '@auth/domain/entities/user.entity';
@@ -8,7 +7,7 @@ import { UserLookupService } from './user-lookup.service';
 export interface CurrentUserProfile {
   id: string;
   email: string;
-  roles: RoleName[];
+  roles: string[];
 }
 
 @Injectable()

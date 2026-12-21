@@ -4,7 +4,10 @@ import {
   type RbacPolicyStorePort,
 } from '@/modules/rbac/application/ports/rbac-policy-store.port';
 import { RbacPolicyUnavailableError } from '@/modules/rbac/domain/errors/rbac.errors';
-import type { PermissionAction } from '@/modules/rbac/domain/policies/permission.policy';
+import {
+  normalizePermissionAction,
+  type PermissionAction,
+} from '@/modules/rbac/domain/policies/permission.policy';
 import { snapshotGrants } from '@/modules/rbac/domain/policies/rbac-snapshot.policy';
 import { RbacSnapshotService } from './rbac-snapshot.service';
 
@@ -17,6 +20,13 @@ export interface RbacDecision {
   readonly policyVersion: string;
 }
 
+const USER_ID =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+export function isRbacUserId(value: unknown): value is string {
+  return typeof value === 'string' && USER_ID.test(value);
+}
+
 @Injectable()
 export class RbacDecisionService {
   constructor(
@@ -25,15 +35,27 @@ export class RbacDecisionService {
     private readonly store: RbacPolicyStorePort,
   ) {}
 
-  async decide({
+  decide({
     userId,
     permission,
     action,
   }: RbacDecisionRequest): Promise<RbacDecision> {
+    return this.authorize(userId, permission, action);
+  }
+
+  async authorize(
+    userId: string,
+    permission: string,
+    action: string,
+  ): Promise<RbacDecision> {
     const snapshot = await this.snapshots.current();
+    const required = normalizePermissionAction(permission, action);
+    if (required === null || !isRbacUserId(userId)) {
+      return { allowed: false, policyVersion: snapshot.version };
+    }
     const roleIds = await this.readRoleIds(userId);
     return {
-      allowed: snapshotGrants(snapshot, roleIds, { permission, action }),
+      allowed: snapshotGrants(snapshot, roleIds, required),
       policyVersion: snapshot.version,
     };
   }

@@ -1,18 +1,26 @@
 import type { RbacPolicyStorePort } from '@/modules/rbac/application/ports/rbac-policy-store.port';
 import { RbacPolicyUnavailableError } from '@/modules/rbac/domain/errors/rbac.errors';
-import type { RbacGrant } from '@/modules/rbac/domain/policies/rbac-snapshot.policy';
+import type { RbacPolicyData } from '@/modules/rbac/domain/policies/rbac-snapshot.policy';
 import { RbacSnapshotService } from './rbac-snapshot.service';
 
-const GRANT: RbacGrant = {
-  roleId: 'r-user',
-  permission: 'profile',
-  action: 'read',
+const POLICY: RbacPolicyData = {
+  roleIds: ['r-user'],
+  permissions: [{ id: 'p-users', name: 'users', actions: ['read'] }],
+  grants: [
+    {
+      roleId: 'r-user',
+      permissionId: 'p-users',
+      allActions: false,
+      actions: ['read'],
+    },
+  ],
 };
+const EMPTY: RbacPolicyData = { roleIds: [], permissions: [], grants: [] };
 
 function storeMock() {
   return {
     readVersion: jest.fn<Promise<string>, []>(),
-    readGrants: jest.fn<Promise<readonly RbacGrant[]>, []>(),
+    readPolicy: jest.fn<Promise<RbacPolicyData>, []>(),
     readUserRoleIds: jest.fn<Promise<readonly string[]>, [string]>(),
   } satisfies RbacPolicyStorePort;
 }
@@ -20,40 +28,42 @@ function storeMock() {
 describe('RbacSnapshotService', () => {
   let store: ReturnType<typeof storeMock>;
   let service: RbacSnapshotService;
+  let audit: { record: jest.Mock };
 
   beforeEach(() => {
     store = storeMock();
-    service = new RbacSnapshotService(store);
+    audit = { record: jest.fn() };
+    service = new RbacSnapshotService(store, audit);
   });
 
   it('loads the full snapshot on first use', async () => {
     store.readVersion.mockResolvedValue('1');
-    store.readGrants.mockResolvedValue([GRANT]);
+    store.readPolicy.mockResolvedValue(POLICY);
 
     const snapshot = await service.current();
 
     expect(snapshot.version).toBe('1');
-    expect(snapshot.grantsByRole.get('r-user')?.has('profile@read')).toBe(true);
+    expect(snapshot.grantsByRole.get('r-user')?.has('users')).toBe(true);
   });
 
   it('reuses the snapshot while the policy version is unchanged', async () => {
     store.readVersion.mockResolvedValue('1');
-    store.readGrants.mockResolvedValue([GRANT]);
+    store.readPolicy.mockResolvedValue(POLICY);
 
     const first = await service.current();
     const second = await service.current();
 
     expect(second).toBe(first);
-    expect(store.readGrants).toHaveBeenCalledTimes(1);
+    expect(store.readPolicy).toHaveBeenCalledTimes(1);
   });
 
   it('reloads and swaps the whole snapshot when the version changes', async () => {
     store.readVersion.mockResolvedValue('1');
-    store.readGrants.mockResolvedValue([GRANT]);
+    store.readPolicy.mockResolvedValue(POLICY);
     const first = await service.current();
 
     store.readVersion.mockResolvedValue('2');
-    store.readGrants.mockResolvedValue([]);
+    store.readPolicy.mockResolvedValue(EMPTY);
     const second = await service.current();
 
     expect(second).not.toBe(first);
@@ -64,11 +74,11 @@ describe('RbacSnapshotService', () => {
 
   it('never falls back to a stale snapshot when the reload fails', async () => {
     store.readVersion.mockResolvedValue('1');
-    store.readGrants.mockResolvedValue([GRANT]);
+    store.readPolicy.mockResolvedValue(POLICY);
     await service.current();
 
     store.readVersion.mockResolvedValue('2');
-    store.readGrants.mockRejectedValue(new Error('connection reset'));
+    store.readPolicy.mockRejectedValue(new Error('connection reset'));
 
     await expect(service.current()).rejects.toBeInstanceOf(
       RbacPolicyUnavailableError,
@@ -104,8 +114,8 @@ describe('RbacSnapshotService', () => {
 
   it('coalesces concurrent reloads for the same version', async () => {
     store.readVersion.mockResolvedValue('3');
-    let release: (grants: RbacGrant[]) => void = () => undefined;
-    store.readGrants.mockReturnValue(
+    let release: (grants: RbacPolicyData) => void = () => undefined;
+    store.readPolicy.mockReturnValue(
       new Promise((resolve) => {
         release = resolve;
       }),
@@ -113,10 +123,10 @@ describe('RbacSnapshotService', () => {
 
     const pending = [service.current(), service.current(), service.current()];
     await new Promise((resolve) => setImmediate(resolve));
-    release([GRANT]);
+    release(POLICY);
     const snapshots = await Promise.all(pending);
 
-    expect(store.readGrants).toHaveBeenCalledTimes(1);
+    expect(store.readPolicy).toHaveBeenCalledTimes(1);
     expect(new Set(snapshots).size).toBe(1);
   });
 
@@ -125,12 +135,12 @@ describe('RbacSnapshotService', () => {
       .mockResolvedValueOnce('4')
       .mockResolvedValueOnce('5')
       .mockResolvedValue('5');
-    store.readGrants.mockResolvedValue([GRANT]);
+    store.readPolicy.mockResolvedValue(POLICY);
 
     const snapshot = await service.current();
 
     expect(snapshot.version).toBe('5');
-    expect(store.readGrants).toHaveBeenCalledTimes(2);
+    expect(store.readPolicy).toHaveBeenCalledTimes(2);
   });
 
   it('gives up when the version keeps moving', async () => {
@@ -138,7 +148,7 @@ describe('RbacSnapshotService', () => {
     store.readVersion.mockImplementation(() =>
       Promise.resolve(String(version++)),
     );
-    store.readGrants.mockResolvedValue([GRANT]);
+    store.readPolicy.mockResolvedValue(POLICY);
 
     await expect(service.current()).rejects.toMatchObject({
       reason: 'snapshot_unstable',
@@ -146,9 +156,9 @@ describe('RbacSnapshotService', () => {
   });
 
   it('does not let an older concurrent load replace a newer snapshot', async () => {
-    let releaseOld: (grants: RbacGrant[]) => void = () => undefined;
+    let releaseOld: (grants: RbacPolicyData) => void = () => undefined;
     store.readVersion.mockResolvedValueOnce('1');
-    store.readGrants.mockReturnValueOnce(
+    store.readPolicy.mockReturnValueOnce(
       new Promise((resolve) => {
         releaseOld = resolve;
       }),
@@ -157,14 +167,42 @@ describe('RbacSnapshotService', () => {
     await new Promise((resolve) => setImmediate(resolve));
 
     store.readVersion.mockResolvedValue('2');
-    store.readGrants.mockResolvedValue([]);
+    store.readPolicy.mockResolvedValue(EMPTY);
     const fresh = await service.current();
 
     store.readVersion.mockResolvedValueOnce('1');
-    releaseOld([GRANT]);
+    releaseOld(POLICY);
     await oldLoad;
 
     store.readVersion.mockResolvedValue('2');
     expect(await service.current()).toBe(fresh);
+  });
+
+  it('audits reloads and failures and reports readiness', async () => {
+    expect(service.isLoaded()).toBe(false);
+    store.readVersion.mockResolvedValue('1');
+    store.readPolicy.mockResolvedValue(POLICY);
+    await service.current();
+    expect(service.isLoaded()).toBe(true);
+    expect(audit.record).toHaveBeenCalledWith('rbac.snapshot.reloaded', {
+      policyVersion: '1',
+    });
+
+    store.readVersion.mockResolvedValue('2');
+    store.readPolicy.mockRejectedValue(new Error('down'));
+    await expect(service.current()).rejects.toBeInstanceOf(
+      RbacPolicyUnavailableError,
+    );
+    expect(audit.record).toHaveBeenCalledWith('rbac.snapshot.reload_failed', {
+      reason: 'store_failure',
+    });
+  });
+
+  it('rejects a snapshot whose links are invalid', async () => {
+    store.readVersion.mockResolvedValue('1');
+    store.readPolicy.mockResolvedValue({ ...POLICY, roleIds: [] });
+    await expect(service.current()).rejects.toMatchObject({
+      reason: 'invalid_policy',
+    });
   });
 });
