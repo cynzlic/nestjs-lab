@@ -5,8 +5,11 @@ import { LoginChallengeEntity } from '@auth/domain/entities/login-challenge.enti
 import { VerificationAttemptEntity } from '@auth/domain/entities/verification-attempt.entity';
 import { RoleEntity } from '@/modules/rbac/domain/entities/role.entity';
 import { UserRoleEntity } from '@/modules/rbac/domain/entities/user-role.entity';
-import { RolePermissionEntity } from '@/modules/rbac/domain/entities/role-permission.entity';
 import { RbacPolicyEntity } from '@/modules/rbac/domain/entities/rbac-policy.entity';
+import { PermissionEntity } from '@/modules/rbac/domain/entities/permission.entity';
+import { PermissionActionEntity } from '@/modules/rbac/domain/entities/permission-action.entity';
+import { RoleGrantEntity } from '@/modules/rbac/domain/entities/role-grant.entity';
+import { RoleGrantActionEntity } from '@/modules/rbac/domain/entities/role-grant-action.entity';
 
 type EntityClass = abstract new () => object;
 type Row = Record<string, unknown>;
@@ -18,15 +21,88 @@ interface FindOptions {
   relations?: Record<string, boolean>;
 }
 
+interface ForeignKey {
+  readonly child: string;
+  readonly columns: readonly string[];
+  readonly parent: string;
+  readonly parentColumns: readonly string[];
+  readonly onDelete: 'cascade' | 'restrict';
+}
+
 const TABLE_NAMES = new Map<EntityClass, string>([
   [UserEntity, 'users'],
   [LoginChallengeEntity, 'login_challenges'],
   [VerificationAttemptEntity, 'verification_attempts'],
   [RoleEntity, 'roles'],
   [UserRoleEntity, 'user_roles'],
-  [RolePermissionEntity, 'role_permissions'],
   [RbacPolicyEntity, 'rbac_policy'],
+  [PermissionEntity, 'permissions'],
+  [PermissionActionEntity, 'permission_actions'],
+  [RoleGrantEntity, 'role_grants'],
+  [RoleGrantActionEntity, 'role_grant_actions'],
 ]);
+
+const UNIQUE_KEYS: Readonly<Record<string, readonly (readonly string[])[]>> = {
+  users: [['email']],
+  roles: [['id'], ['name']],
+  permissions: [['id'], ['name']],
+  permission_actions: [['permissionId', 'action']],
+  role_grants: [['id'], ['roleId', 'permissionId']],
+  role_grant_actions: [['grantId', 'action']],
+  user_roles: [['userId', 'roleId']],
+};
+
+const FOREIGN_KEYS: readonly ForeignKey[] = [
+  {
+    child: 'user_roles',
+    columns: ['userId'],
+    parent: 'users',
+    parentColumns: ['id'],
+    onDelete: 'cascade',
+  },
+  {
+    child: 'user_roles',
+    columns: ['roleId'],
+    parent: 'roles',
+    parentColumns: ['id'],
+    onDelete: 'restrict',
+  },
+  {
+    child: 'permission_actions',
+    columns: ['permissionId'],
+    parent: 'permissions',
+    parentColumns: ['id'],
+    onDelete: 'cascade',
+  },
+  {
+    child: 'role_grants',
+    columns: ['roleId'],
+    parent: 'roles',
+    parentColumns: ['id'],
+    onDelete: 'restrict',
+  },
+  {
+    child: 'role_grants',
+    columns: ['permissionId'],
+    parent: 'permissions',
+    parentColumns: ['id'],
+    onDelete: 'restrict',
+  },
+  {
+    child: 'role_grant_actions',
+    columns: ['grantId', 'permissionId'],
+    parent: 'role_grants',
+    parentColumns: ['id', 'permissionId'],
+    onDelete: 'cascade',
+  },
+  {
+    child: 'role_grant_actions',
+    columns: ['permissionId', 'action'],
+    parent: 'permission_actions',
+    parentColumns: ['permissionId', 'action'],
+    onDelete: 'restrict',
+  },
+];
 
 function tableOf(entity: EntityClass): string {
   const name = TABLE_NAMES.get(entity);
@@ -43,13 +119,38 @@ function clone<T extends object>(row: T): T {
   );
 }
 
+function matchesValue(actual: unknown, expected: unknown): boolean {
+  if (!(expected instanceof FindOperator)) {
+    return actual === expected;
+  }
+  if (expected.type === 'isNull') {
+    return actual === null;
+  }
+  if (expected.type === 'in') {
+    return (expected.value as unknown as unknown[]).includes(actual);
+  }
+  return true;
+}
+
 function matches(row: Row, where: Row = {}): boolean {
-  return Object.entries(where).every(([key, expected]) => {
-    if (expected instanceof FindOperator) {
-      return expected.type === 'isNull' ? row[key] === null : true;
-    }
-    return row[key] === expected;
-  });
+  return Object.entries(where).every(([key, expected]) =>
+    matchesValue(row[key], expected),
+  );
+}
+
+function sameKey(
+  a: Row,
+  aColumns: readonly string[],
+  b: Row,
+  bColumns: readonly string[],
+): boolean {
+  return aColumns.every((column, index) => a[column] === b[bColumns[index]]);
+}
+
+function constraintError(table: string, code: string): QueryFailedError {
+  return new QueryFailedError(`INSERT INTO "${table}"`, [], {
+    code,
+  } as unknown as Error);
 }
 
 export class InMemoryDataSource {
@@ -63,10 +164,16 @@ export class InMemoryDataSource {
   readonly manager = {
     findOne: (entity: EntityClass, options: FindOptions) =>
       this.findOne(entity, options),
-    find: (entity: EntityClass, options: FindOptions) =>
+    find: (entity: EntityClass, options: FindOptions = {}) =>
       this.find(entity, options),
+    count: (entity: EntityClass, options: FindOptions = {}) =>
+      this.count(entity, options),
     save: (entity: EntityClass, value: object) => this.save(entity, value),
-    insert: (entity: EntityClass, value: object) => this.insert(entity, value),
+    insert: (entity: EntityClass, value: object | object[]) =>
+      this.insert(entity, value),
+    update: (entity: EntityClass, where: Row, changes: Row) =>
+      this.update(entity, where, changes),
+    delete: (entity: EntityClass, where: Row) => this.delete(entity, where),
     create: <T extends object>(entity: new () => T, plain: Partial<T>): T =>
       Object.assign(new entity(), plain),
     createQueryBuilder: () => this.insertBuilder(),
@@ -110,14 +217,9 @@ export class InMemoryDataSource {
   getRepository(entity: EntityClass) {
     return {
       findOne: (options: FindOptions) => this.findOne(entity, options),
-      find: (options: FindOptions) => this.find(entity, options),
-      update: (where: Row, changes: Row) => {
-        this.throwPendingFailure();
-        for (const row of this.rows(entity).filter((r) => matches(r, where))) {
-          Object.assign(row, changes);
-        }
-        return Promise.resolve({ affected: 1 });
-      },
+      find: (options: FindOptions = {}) => this.find(entity, options),
+      count: (options: FindOptions = {}) => this.count(entity, options),
+      update: (where: Row, changes: Row) => this.update(entity, where, changes),
     };
   }
 
@@ -136,13 +238,21 @@ export class InMemoryDataSource {
     return Promise.resolve(rows.map((row) => this.withRelations(entity, row)));
   }
 
+  private count(entity: EntityClass, options: FindOptions) {
+    this.throwPendingFailure();
+    return Promise.resolve(
+      this.rows(entity).filter((r) => matches(r, options.where)).length,
+    );
+  }
+
   private save(entity: EntityClass, value: object) {
+    this.throwPendingFailure();
     const table = this.rows(entity);
     const row = value as Row;
     row.id ??= randomUUID();
     row.createdAt ??= new Date();
-    this.assertUniqueEmail(entity, row);
     const index = table.findIndex((r) => r.id === row.id);
+    this.assertUnique(tableOf(entity), row, table[index]);
     if (index === -1) {
       table.push(clone(value) as Row);
     } else {
@@ -151,13 +261,85 @@ export class InMemoryDataSource {
     return Promise.resolve(value);
   }
 
-  private insert(entity: EntityClass, value: object) {
+  private insert(entity: EntityClass, value: object | object[]) {
+    this.throwPendingFailure();
+    const name = tableOf(entity);
+    const values = (Array.isArray(value) ? value : [value]) as Row[];
     const table = this.rows(entity);
-    if (table.some((r) => r.id === (value as Row).id)) {
-      throw new Error('duplicate key value violates unique constraint');
+    for (const row of values) {
+      if (row.id !== undefined && table.some((r) => r.id === row.id)) {
+        throw constraintError(name, '23505');
+      }
+      this.assertUnique(name, row);
+      this.assertReferences(name, row);
+      table.push(clone(row));
     }
-    table.push(clone(value) as Row);
-    return Promise.resolve({ identifiers: [{ id: (value as Row).id }] });
+    return Promise.resolve({
+      identifiers: values.map((row) => ({ id: row.id })),
+    });
+  }
+
+  private update(entity: EntityClass, where: Row, changes: Row) {
+    this.throwPendingFailure();
+    const name = tableOf(entity);
+    const targets = this.rows(entity).filter((r) => matches(r, where));
+    for (const row of targets) {
+      const next = { ...row, ...changes };
+      this.assertUnique(name, next, row);
+      Object.assign(row, changes);
+    }
+    return Promise.resolve({ affected: targets.length });
+  }
+
+  private delete(entity: EntityClass, where: Row) {
+    this.throwPendingFailure();
+    const name = tableOf(entity);
+    const targets = this.rows(entity).filter((r) => matches(r, where));
+    this.removeRows(name, targets);
+    return Promise.resolve({ affected: targets.length });
+  }
+
+  private removeRows(name: string, targets: Row[]): void {
+    if (targets.length === 0) {
+      return;
+    }
+    for (const key of FOREIGN_KEYS.filter((fk) => fk.parent === name)) {
+      const children = this.table(key.child).filter((child) =>
+        targets.some((parent) =>
+          sameKey(child, key.columns, parent, key.parentColumns),
+        ),
+      );
+      if (children.length > 0 && key.onDelete === 'restrict') {
+        throw constraintError(key.child, '23503');
+      }
+      this.removeRows(key.child, children);
+    }
+    this.tables.set(
+      name,
+      this.table(name).filter((row) => !targets.includes(row)),
+    );
+  }
+
+  private assertUnique(name: string, row: Row, self?: Row): void {
+    for (const columns of UNIQUE_KEYS[name] ?? []) {
+      const clash = this.table(name).some(
+        (other) => other !== self && sameKey(other, columns, row, columns),
+      );
+      if (clash) {
+        throw constraintError(name, '23505');
+      }
+    }
+  }
+
+  private assertReferences(name: string, row: Row): void {
+    for (const key of FOREIGN_KEYS.filter((fk) => fk.child === name)) {
+      const exists = this.table(key.parent).some((parent) =>
+        sameKey(row, key.columns, parent, key.parentColumns),
+      );
+      if (!exists) {
+        throw constraintError(name, '23503');
+      }
+    }
   }
 
   private insertBuilder() {
@@ -192,20 +374,6 @@ export class InMemoryDataSource {
     return builder;
   }
 
-  private assertUniqueEmail(entity: EntityClass, row: Row): void {
-    if (entity !== UserEntity) {
-      return;
-    }
-    const taken = this.rows(entity).some(
-      (r) => r.email === row.email && r.id !== row.id,
-    );
-    if (taken) {
-      throw new QueryFailedError('INSERT INTO "users"', [], {
-        code: '23505',
-      } as unknown as Error);
-    }
-  }
-
   private project(row: Row, options: FindOptions): object {
     const copy = clone(row);
     if (!options.select) {
@@ -225,7 +393,10 @@ export class InMemoryDataSource {
   }
 
   private rows(entity: EntityClass): Row[] {
-    const name = tableOf(entity);
+    return this.table(tableOf(entity));
+  }
+
+  private table(name: string): Row[] {
     let table = this.tables.get(name);
     if (!table) {
       table = [];

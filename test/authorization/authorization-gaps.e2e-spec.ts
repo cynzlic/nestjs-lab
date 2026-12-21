@@ -4,8 +4,7 @@ import type { Response } from 'light-my-request';
 import { UserEntity } from '@auth/domain/entities/user.entity';
 import { TEST_AUTH_ENV } from '@auth/testing/auth-config.fixture';
 import { InMemoryDataSource } from '@auth/testing/in-memory-data-source';
-import { RbacPolicyEntity } from '@/modules/rbac/domain/entities/rbac-policy.entity';
-import { RolePermissionEntity } from '@/modules/rbac/domain/entities/role-permission.entity';
+import { RoleGrantEntity } from '@/modules/rbac/domain/entities/role-grant.entity';
 import { UserRoleEntity } from '@/modules/rbac/domain/entities/user-role.entity';
 import { AUDIT_SINK_PORT } from '@/modules/authorization/application/ports/audit-sink.port';
 import {
@@ -55,14 +54,7 @@ class GapsController {
 
 const VALID_RECEIPT = 'gaps-rcpt-valid-0001';
 
-interface Repository {
-  find(options: object): Promise<object[]>;
-  findOne(options: object): Promise<object | null>;
-  update(
-    where: Record<string, unknown>,
-    changes: Record<string, unknown>,
-  ): Promise<{ affected: number }>;
-}
+type Repository = ReturnType<InMemoryDataSource['getRepository']>;
 type EntityArg = Parameters<InMemoryDataSource['getRepository']>[0];
 
 describe('Request authorization chain gaps (integration)', () => {
@@ -70,7 +62,6 @@ describe('Request authorization chain gaps (integration)', () => {
   let userId: string;
   let access: string;
   let sinkLines: string[];
-  let policyVersion: number;
 
   const receiptVerifier: ReceiptVerifierPort = {
     verify: (receipt) =>
@@ -104,23 +95,10 @@ describe('Request authorization chain gaps (integration)', () => {
     });
   };
 
-  const bumpPolicy = async () => {
-    policyVersion += 1;
-    await h.db
-      .getRepository(RbacPolicyEntity)
-      .update({ id: 1 }, { version: String(policyVersion) });
-  };
+  const bumpPolicy = () => h.bumpPolicy();
 
-  const grant = async (permission: string, action: string) => {
-    h.db.seed(RolePermissionEntity, [
-      Object.assign(new RolePermissionEntity(), {
-        roleId: h.userRoleId,
-        permission,
-        action,
-      }),
-    ]);
-    await bumpPolicy();
-  };
+  const grant = (permission: string, action: string) =>
+    h.grant(permission, action);
 
   const call = (
     method: HttpMethod,
@@ -169,7 +147,6 @@ describe('Request authorization chain gaps (integration)', () => {
   beforeEach(async () => {
     handlerCalls.length = 0;
     sinkLines = [];
-    policyVersion = 1;
     h = await createAuthHttpHarness(
       {},
       {
@@ -299,12 +276,12 @@ describe('Request authorization chain gaps (integration)', () => {
       expect((await call('GET', '/gaps/item')).statusCode).toBe(200);
       handlerCalls.length = 0;
       await bumpPolicy();
-      const seen = failRepository(RolePermissionEntity, 'find');
+      const seen = failRepository(RoleGrantEntity, 'find');
 
       const res = await call('GET', '/gaps/item');
 
       expectDenied(res, 503, 'authorization_unavailable');
-      expect(seen).toContain(RolePermissionEntity);
+      expect(seen).toContain(RoleGrantEntity);
       expect(seen).not.toContain(UserRoleEntity);
     });
   });

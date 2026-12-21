@@ -15,7 +15,8 @@ import {
 } from '@auth/domain/entities/user.entity';
 import { TEST_AUTH_ENV } from '@auth/testing/auth-config.fixture';
 import { RbacPolicyEntity } from '@/modules/rbac/domain/entities/rbac-policy.entity';
-import { RolePermissionEntity } from '@/modules/rbac/domain/entities/role-permission.entity';
+import { RoleGrantEntity } from '@/modules/rbac/domain/entities/role-grant.entity';
+import { RoleGrantActionEntity } from '@/modules/rbac/domain/entities/role-grant-action.entity';
 import { UserRoleEntity } from '@/modules/rbac/domain/entities/user-role.entity';
 import { AUDIT_SINK_PORT } from '@/modules/authorization/application/ports/audit-sink.port';
 import {
@@ -134,7 +135,6 @@ describe('Request authorization chain (integration)', () => {
   let receiptSubject: string;
   let sinkFailing: boolean;
   let sinkLines: string[];
-  let policyVersion: number;
 
   const receiptVerifier: ReceiptVerifierPort = {
     verify: (receipt) =>
@@ -173,23 +173,10 @@ describe('Request authorization chain (integration)', () => {
     return cookieValue(res, 'access_token') ?? '';
   };
 
-  const bumpPolicy = async () => {
-    policyVersion += 1;
-    await h.db
-      .getRepository(RbacPolicyEntity)
-      .update({ id: 1 }, { version: String(policyVersion) });
-  };
+  const bumpPolicy = () => h.bumpPolicy();
 
-  const grant = async (permission: string, action: string) => {
-    h.db.seed(RolePermissionEntity, [
-      Object.assign(new RolePermissionEntity(), {
-        roleId: h.userRoleId,
-        permission,
-        action,
-      }),
-    ]);
-    await bumpPolicy();
-  };
+  const grant = (permission: string, action: string) =>
+    h.grant(permission, action);
 
   const call = (
     method: 'GET' | 'POST' | 'DELETE',
@@ -227,7 +214,6 @@ describe('Request authorization chain (integration)', () => {
     handlerCalls.length = 0;
     sinkFailing = false;
     sinkLines = [];
-    policyVersion = 1;
     h = await createAuthHttpHarness(
       {},
       {
@@ -484,7 +470,8 @@ describe('Request authorization chain (integration)', () => {
 
     it('swaps out a revoked grant on the next version', async () => {
       expect((await call('GET', '/docs/d-own')).statusCode).toBe(200);
-      h.db.clear(RolePermissionEntity);
+      h.db.clear(RoleGrantActionEntity);
+      h.db.clear(RoleGrantEntity);
       await bumpPolicy();
       expect((await call('GET', '/docs/d-own')).statusCode).toBe(403);
     });
@@ -516,7 +503,7 @@ describe('Request authorization chain (integration)', () => {
         operation: 'docs.delete',
         permission: 'docs',
         action: 'delete',
-        policyVersion: '2',
+        policyVersion: h.policyVersion(),
         decision: 'deny',
       });
     });
@@ -529,7 +516,7 @@ describe('Request authorization chain (integration)', () => {
           event: 'authz.permission.allowed',
           operation: 'docs.delete',
           decision: 'allow',
-          policyVersion: '3',
+          policyVersion: h.policyVersion(),
         }),
       );
     });
@@ -596,8 +583,9 @@ describe('Request authorization chain (integration)', () => {
         (await call('POST', '/docs/account/delete', { cookies: {} }))
           .statusCode,
       ).toBe(401);
+      h.db.clear(UserRoleEntity);
       expect((await call('POST', '/docs/account/delete')).statusCode).toBe(403);
-      await grant('users', 'delete');
+      h.assignRole(userId, h.userRoleId);
       const res = await call('POST', '/docs/account/delete');
       expect(res.statusCode).toBe(201);
       expect(res.json()).toEqual({ mode: 'session' });
@@ -605,8 +593,7 @@ describe('Request authorization chain (integration)', () => {
   });
 
   describe('existing auth routes under the chain', () => {
-    it('serves /auth/me through profile@read', async () => {
-      await grant('profile', 'read');
+    it('serves /auth/me through the bootstrapped users@read grant', async () => {
       const res = await call('GET', '/auth/me');
       expect(res.statusCode).toBe(200);
     });
