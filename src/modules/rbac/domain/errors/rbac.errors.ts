@@ -13,3 +13,12 @@ export class RoleNotFoundError extends RbacDomainError {
     super('ROLE_NOT_FOUND', `Role "${roleName}" is not configured.`);
   }
 }
+
+export class RbacPolicyUnavailableError extends RbacDomainError {
+  constructor(public readonly reason: string) {
+    super(
+      'authorization_unavailable',
+      'Authorization is temporarily unavailable. Please retry later.',
+    );
+  }
+}

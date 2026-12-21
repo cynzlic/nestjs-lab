@@ -5,6 +5,8 @@ import { LoginChallengeEntity } from '@auth/domain/entities/login-challenge.enti
 import { VerificationAttemptEntity } from '@auth/domain/entities/verification-attempt.entity';
 import { RoleEntity } from '@/modules/rbac/domain/entities/role.entity';
 import { UserRoleEntity } from '@/modules/rbac/domain/entities/user-role.entity';
+import { RolePermissionEntity } from '@/modules/rbac/domain/entities/role-permission.entity';
+import { RbacPolicyEntity } from '@/modules/rbac/domain/entities/rbac-policy.entity';
 
 type EntityClass = abstract new () => object;
 type Row = Record<string, unknown>;
@@ -22,6 +24,8 @@ const TABLE_NAMES = new Map<EntityClass, string>([
   [VerificationAttemptEntity, 'verification_attempts'],
   [RoleEntity, 'roles'],
   [UserRoleEntity, 'user_roles'],
+  [RolePermissionEntity, 'role_permissions'],
+  [RbacPolicyEntity, 'rbac_policy'],
 ]);
 
 function tableOf(entity: EntityClass): string {
