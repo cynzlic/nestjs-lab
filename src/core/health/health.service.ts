@@ -13,6 +13,7 @@ import {
   findAuthKeyProblems,
 } from '@/core/config/auth-keys.validation';
 import { AuthorizationHealthService } from '@/modules/authorization/application/services/authorization-health.service';
+import { RbacHealthService } from '@/modules/rbac/application/services/rbac-health.service';
 
 const READINESS_KEY_NAMES = [
   ...AUTH_SIGNING_KEY_NAMES,
@@ -27,6 +28,7 @@ export class HealthService {
     private readonly database: TypeOrmHealthIndicator,
     private readonly config: ConfigService,
     private readonly authorization: AuthorizationHealthService,
+    private readonly rbac: RbacHealthService,
   ) {}
 
   getEmptyResponse(): HealthCheckResult {
@@ -44,6 +46,7 @@ export class HealthService {
     return this.healthCheckService.check([
       () => this.checkAuthKeys(),
       () => this.checkAuthorizationRoutes(),
+      () => this.checkRbacSnapshot(),
       () => this.database.pingCheck('database'),
     ]);
   }
@@ -53,6 +56,11 @@ export class HealthService {
     return this.authorization.readiness().ready
       ? indicator.up()
       : indicator.down();
+  }
+
+  async checkRbacSnapshot(): Promise<HealthIndicatorResult> {
+    const indicator = this.healthIndicatorService.check('rbac');
+    return (await this.rbac.isReady()) ? indicator.up() : indicator.down();
   }
 
   checkAuditChannel(): HealthIndicatorResult {

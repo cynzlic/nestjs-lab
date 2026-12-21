@@ -1,12 +1,13 @@
 import { Module } from '@nestjs/common';
 import { TerminusModule } from '@nestjs/terminus';
 import { AuthorizationModule } from '@/modules/authorization/authorization.module';
+import { RbacModule } from '@/modules/rbac/rbac.module';
 
 import { HealthController } from './health.controller';
 import { HealthService } from './health.service';
 
 @Module({
-  imports: [TerminusModule, AuthorizationModule],
+  imports: [TerminusModule, AuthorizationModule, RbacModule],
   controllers: [HealthController],
   providers: [HealthService],
 })

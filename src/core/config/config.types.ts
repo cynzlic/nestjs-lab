@@ -41,4 +41,6 @@ export interface Config {
   APP_PUBLIC_URL: string;
   SMTP_HOST: string;
   SMTP_PORT: number;
+
+  RBAC_BOOTSTRAP_ADMIN_USER_ID?: string;
 }

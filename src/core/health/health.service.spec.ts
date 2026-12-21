@@ -7,6 +7,7 @@ import {
 import { ConfigService } from '@/core/config/config.service';
 import { makeConfig } from '@auth/testing/auth-config.fixture';
 import { AuthorizationHealthService } from '@/modules/authorization/application/services/authorization-health.service';
+import { RbacHealthService } from '@/modules/rbac/application/services/rbac-health.service';
 import { HealthService } from './health.service';
 
 describe('HealthService', () => {
@@ -14,6 +15,7 @@ describe('HealthService', () => {
   const pingCheck = jest.fn();
   const readiness = jest.fn();
   const auditChannelStatus = jest.fn();
+  const isReady = jest.fn();
 
   async function createService(
     config: ConfigService = makeConfig(),
@@ -29,6 +31,7 @@ describe('HealthService', () => {
           provide: AuthorizationHealthService,
           useValue: { readiness, auditChannelStatus },
         },
+        { provide: RbacHealthService, useValue: { isReady } },
       ],
     }).compile();
 
@@ -39,6 +42,7 @@ describe('HealthService', () => {
     check.mockReset();
     pingCheck.mockReset();
     readiness.mockReset().mockReturnValue({ ready: true, routeDefects: 0 });
+    isReady.mockReset().mockResolvedValue(true);
     auditChannelStatus
       .mockReset()
       .mockReturnValue({ healthy: true, consecutiveFailures: 0 });
@@ -69,6 +73,7 @@ describe('HealthService', () => {
     await expect(service.checkReadiness()).resolves.toEqual([
       { auth_keys: { status: 'up' } },
       { authorization: { status: 'up' } },
+      { rbac: { status: 'up' } },
       { database: { status: 'up' } },
     ]);
     expect(pingCheck).toHaveBeenCalledWith('database');
@@ -80,6 +85,14 @@ describe('HealthService', () => {
 
     expect(service.checkAuthorizationRoutes()).toEqual({
       authorization: { status: 'down' },
+    });
+  });
+
+  it('blocks readiness until the initial RBAC snapshot loads', async () => {
+    const service = await createService();
+    isReady.mockResolvedValue(false);
+    await expect(service.checkRbacSnapshot()).resolves.toEqual({
+      rbac: { status: 'down' },
     });
   });
 

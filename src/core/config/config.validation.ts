@@ -64,6 +64,8 @@ export const configValidationSchema = Joi.object<Config>({
     .default('http://localhost:3000'),
   SMTP_HOST: Joi.string().hostname().default('localhost'),
   SMTP_PORT: Joi.number().port().default(1025),
+
+  RBAC_BOOTSTRAP_ADMIN_USER_ID: Joi.string().trim().guid().empty('').optional(),
 });
 
 export function validateConfig(

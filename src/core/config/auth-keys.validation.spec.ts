@@ -108,6 +108,21 @@ describe('assertAuthKeys', () => {
 });
 
 describe('validateConfig (startup)', () => {
+  it('accepts an optional uuid RBAC bootstrap admin and rejects malformed ids', () => {
+    const id = '0b6c6f2e-8a51-4a4f-9d55-3f1c2b7a9e10';
+    expect(
+      validateConfig({ ...BASE_ENV, RBAC_BOOTSTRAP_ADMIN_USER_ID: id })
+        .RBAC_BOOTSTRAP_ADMIN_USER_ID,
+    ).toBe(id);
+    expect(
+      validateConfig({ ...BASE_ENV, RBAC_BOOTSTRAP_ADMIN_USER_ID: '' })
+        .RBAC_BOOTSTRAP_ADMIN_USER_ID,
+    ).toBeUndefined();
+    expect(() =>
+      validateConfig({ ...BASE_ENV, RBAC_BOOTSTRAP_ADMIN_USER_ID: 'admin' }),
+    ).toThrow(/RBAC_BOOTSTRAP_ADMIN_USER_ID/);
+  });
+
   it('returns the validated config with defaults applied', () => {
     const config = validateConfig({ ...BASE_ENV });
     expect(config.AUTH_COOKIE_SAME_SITE).toBe('strict');
