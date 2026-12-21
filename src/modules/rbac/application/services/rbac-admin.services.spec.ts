@@ -267,11 +267,26 @@ describe('RBAC admin services', () => {
         }),
       ).toThrow(RbacValidationError);
       await expect(
-        f.grants.update(f.actor, MISSING, {}),
+        f.grants.update(f.actor, MISSING, { actions: [] }),
       ).rejects.toBeInstanceOf(RbacNotFoundError);
       await expect(f.grants.remove(f.actor, MISSING)).rejects.toBeInstanceOf(
         RbacNotFoundError,
       );
+    });
+
+    it('refuses to narrow the last rbac@manage grant to actions without manage', async () => {
+      const f = await setup();
+      await f.permissions.update(f.actor, f.permissionId('rbac'), {
+        name: 'rbac',
+        actions: ['manage', 'audit'],
+      });
+      const version = f.version();
+      await expect(
+        f.grants.update(f.actor, f.grantId('admin', 'rbac'), {
+          actions: ['audit'],
+        }),
+      ).rejects.toMatchObject({ code: 'last_admin' });
+      expect(f.version()).toBe(version);
     });
 
     it('refuses to delete the last rbac@manage grant and rolls back', async () => {
@@ -386,7 +401,16 @@ describe('RBAC admin services', () => {
       expect(translateRbacStoreError(violation('23503'))).toMatchObject({
         code: 'constraint_conflict',
       });
-      const other = violation('22001');
+      expect(translateRbacStoreError(violation('23001'))).toMatchObject({
+        code: 'constraint_conflict',
+      });
+      expect(translateRbacStoreError(violation('22P02'))).toBeInstanceOf(
+        RbacValidationError,
+      );
+      expect(translateRbacStoreError(violation('22001'))).toBeInstanceOf(
+        RbacValidationError,
+      );
+      const other = violation('42P01');
       expect(translateRbacStoreError(other)).toBe(other);
       expect(translateRbacStoreError('boom')).toBeInstanceOf(
         RbacStoreUnavailableError,

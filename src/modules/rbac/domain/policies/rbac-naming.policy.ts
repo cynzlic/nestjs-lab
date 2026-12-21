@@ -2,6 +2,12 @@ import { RbacValidationError } from '@/modules/rbac/domain/errors/rbac.errors';
 import { isPermissionSegment } from './permission.policy';
 
 export const MAX_DESCRIPTION_LENGTH = 500;
+export const RBAC_ID_PATTERN =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+export function isRbacId(value: unknown): value is string {
+  return typeof value === 'string' && RBAC_ID_PATTERN.test(value);
+}
 export const MAX_PERMISSION_ACTIONS = 64;
 
 export function normalizeRbacName(value: unknown, field = 'name'): string {

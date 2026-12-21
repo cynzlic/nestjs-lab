@@ -1,6 +1,8 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 
 const NAME_PATTERN = '^[a-z][a-z0-9._-]{0,63}$';
+const UUID_PATTERN =
+  '^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$';
 
 export class RoleBodyDoc {
   @ApiProperty({ pattern: NAME_PATTERN, example: 'editor' })
@@ -37,16 +39,21 @@ export class CreateGrantBodyDoc {
 }
 
 export class UpdateGrantBodyDoc {
-  @ApiPropertyOptional({
+  @ApiProperty({
     type: [String],
     uniqueItems: true,
-    description: 'Omitted or empty grants allActions',
+    description: 'Required; an empty list grants allActions',
   })
-  actions?: string[];
+  actions!: string[];
 }
 
 export class UserRolesBodyDoc {
-  @ApiProperty({ type: [String], format: 'uuid', uniqueItems: true })
+  @ApiProperty({
+    type: [String],
+    format: 'uuid',
+    uniqueItems: true,
+    pattern: UUID_PATTERN,
+  })
   roleIds!: string[];
 }
 

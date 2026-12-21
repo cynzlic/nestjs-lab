@@ -1,7 +1,7 @@
 import type { RbacPolicyStorePort } from '@/modules/rbac/application/ports/rbac-policy-store.port';
 import { RbacPolicyUnavailableError } from '@/modules/rbac/domain/errors/rbac.errors';
 import { buildRbacSnapshot } from '@/modules/rbac/domain/policies/rbac-snapshot.policy';
-import { RbacDecisionService, isRbacUserId } from './rbac-decision.service';
+import { RbacDecisionService } from './rbac-decision.service';
 import type { RbacSnapshotService } from './rbac-snapshot.service';
 
 const USER = '0b6c6f2e-8a51-4a4f-9d55-3f1c2b7a9e10';
@@ -111,10 +111,5 @@ describe('RbacDecisionService', () => {
       service.decide({ userId: USER, permission: 'users', action: 'read' }),
     ).rejects.toBeInstanceOf(RbacPolicyUnavailableError);
     expect(readUserRoleIds).not.toHaveBeenCalled();
-  });
-
-  it('recognizes uuid user ids only', () => {
-    expect(isRbacUserId(USER)).toBe(true);
-    expect(isRbacUserId(42)).toBe(false);
   });
 });

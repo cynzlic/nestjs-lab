@@ -8,6 +8,7 @@ import {
   normalizePermissionAction,
   type PermissionAction,
 } from '@/modules/rbac/domain/policies/permission.policy';
+import { isRbacId } from '@/modules/rbac/domain/policies/rbac-naming.policy';
 import { snapshotGrants } from '@/modules/rbac/domain/policies/rbac-snapshot.policy';
 import { RbacSnapshotService } from './rbac-snapshot.service';
 
@@ -18,13 +19,6 @@ export interface RbacDecisionRequest extends PermissionAction {
 export interface RbacDecision {
   readonly allowed: boolean;
   readonly policyVersion: string;
-}
-
-const USER_ID =
-  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-
-export function isRbacUserId(value: unknown): value is string {
-  return typeof value === 'string' && USER_ID.test(value);
 }
 
 @Injectable()
@@ -50,7 +44,7 @@ export class RbacDecisionService {
   ): Promise<RbacDecision> {
     const snapshot = await this.snapshots.current();
     const required = normalizePermissionAction(permission, action);
-    if (required === null || !isRbacUserId(userId)) {
+    if (required === null || !isRbacId(userId)) {
       return { allowed: false, policyVersion: snapshot.version };
     }
     const roleIds = await this.readRoleIds(userId);

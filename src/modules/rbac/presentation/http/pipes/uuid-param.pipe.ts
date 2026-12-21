@@ -3,15 +3,14 @@ import {
   Injectable,
   type PipeTransform,
 } from '@nestjs/common';
-
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+import { isRbacId } from '@/modules/rbac/domain/policies/rbac-naming.policy';
 
 @Injectable()
 export class UuidParamPipe implements PipeTransform<unknown, string> {
   constructor(private readonly field: string) {}
 
   transform(value: unknown): string {
-    if (typeof value !== 'string' || !UUID.test(value)) {
+    if (!isRbacId(value)) {
       throw new BadRequestException({
         code: 'VALIDATION_FAILED',
         message: 'Fields validation failed',

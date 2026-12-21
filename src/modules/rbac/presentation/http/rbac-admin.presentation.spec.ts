@@ -1,4 +1,9 @@
-import { BadRequestException, type ArgumentsHost } from '@nestjs/common';
+import {
+  BadRequestException,
+  NotFoundException,
+  type ArgumentsHost,
+} from '@nestjs/common';
+import { QueryFailedError } from 'typeorm';
 import {
   CsrfRejectedError,
   InvalidSessionError,
@@ -93,7 +98,7 @@ describe('RBAC admin presentation', () => {
     );
     await grantsController.list();
     await grantsController.create(ACTOR, { roleId: ID, permissionId: ID });
-    await grantsController.update(ACTOR, ID, {});
+    await grantsController.update(ACTOR, ID, { actions: [] });
     await grantsController.remove(ACTOR, ID);
     expect(grants.create).toHaveBeenCalled();
 
@@ -139,7 +144,35 @@ describe('RBAC admin presentation', () => {
         permissionId: ID,
       }),
     ).toEqual({ roleId: ID, permissionId: ID });
-    expect(new JoiValidationPipe(updateGrantSchema).transform({})).toEqual({});
+    expect(() =>
+      new JoiValidationPipe(updateGrantSchema).transform({}),
+    ).toThrow(BadRequestException);
+    for (const lax of [
+      `{${ID}}`,
+      ID.replace(/-/g, ''),
+      `urn:uuid:${ID}`,
+      `(${ID})`,
+    ]) {
+      expect(() =>
+        new JoiValidationPipe(userRolesSchema).transform({ roleIds: [lax] }),
+      ).toThrow(BadRequestException);
+      expect(() =>
+        new JoiValidationPipe(createGrantSchema).transform({
+          roleId: lax,
+          permissionId: ID,
+        }),
+      ).toThrow(BadRequestException);
+    }
+    expect(() =>
+      new JoiValidationPipe(userRolesSchema).transform({
+        roleIds: [ID, ID.toUpperCase()],
+      }),
+    ).toThrow(BadRequestException);
+    expect(
+      new JoiValidationPipe(userRolesSchema).transform({
+        roleIds: [ID.toUpperCase()],
+      }),
+    ).toEqual({ roleIds: [ID] });
     expect(
       new JoiValidationPipe(updateGrantSchema).transform({ actions: [] }),
     ).toEqual({ actions: [] });
@@ -210,6 +243,48 @@ describe('RBAC admin presentation', () => {
         status,
         code,
       });
+    });
+
+    it('renders unexpected errors as audited 500s without internals', () => {
+      const { host, reply } = hostFor(request);
+      filter.catch(new Error('SELECT secret FROM table'), host);
+      expect(reply.code).toHaveBeenCalledWith(500);
+      expect(reply.send).toHaveBeenCalledWith({
+        code: 'internal_error',
+        message: 'An unexpected error occurred.',
+      });
+      expect(audit.record).toHaveBeenCalledWith(
+        'rbac.admin.rejected',
+        expect.objectContaining({ status: 500, code: 'internal_error' }),
+      );
+      filter.catch('not an error', host);
+      expect(reply.code).toHaveBeenLastCalledWith(500);
+    });
+
+    it('renders database outages and invalid SQL input without internals', () => {
+      const { host, reply } = hostFor(request);
+      filter.catch(new Error('Connection terminated unexpectedly'), host);
+      expect(reply.code).toHaveBeenLastCalledWith(503);
+      expect(reply.send).toHaveBeenLastCalledWith(
+        expect.objectContaining({ code: 'service_unavailable' }),
+      );
+      filter.catch(
+        new QueryFailedError('SELECT', [], {
+          code: '22P02',
+        } as unknown as Error),
+        host,
+      );
+      expect(reply.code).toHaveBeenLastCalledWith(400);
+    });
+
+    it('renders other HTTP exceptions with their own status', () => {
+      const { host, reply } = hostFor(request);
+      filter.catch(new NotFoundException(), host);
+      expect(reply.code).toHaveBeenLastCalledWith(404);
+      expect(audit.record).toHaveBeenLastCalledWith(
+        'rbac.admin.rejected',
+        expect.objectContaining({ status: 404, code: 'http_404' }),
+      );
     });
 
     it('passes validation responses through', () => {

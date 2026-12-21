@@ -1,6 +1,7 @@
 import { RbacValidationError } from '@/modules/rbac/domain/errors/rbac.errors';
 import {
   assertUniqueIds,
+  isRbacId,
   normalizeActionList,
   normalizeDescription,
   normalizePermissionActions,
@@ -49,5 +50,17 @@ describe('rbac naming policy', () => {
       RbacValidationError,
     );
     expect(() => assertUniqueIds(['a', 'b'], 'roleIds')).not.toThrow();
+  });
+
+  it('accepts canonical uuids only', () => {
+    expect(isRbacId('0b6c6f2e-8a51-4a4f-9d55-3f1c2b7a9e10')).toBe(true);
+    for (const lax of [
+      '{0b6c6f2e-8a51-4a4f-9d55-3f1c2b7a9e10}',
+      '0b6c6f2e8a514a4f9d553f1c2b7a9e10',
+      'urn:uuid:0b6c6f2e-8a51-4a4f-9d55-3f1c2b7a9e10',
+      42,
+    ]) {
+      expect(isRbacId(lax)).toBe(false);
+    }
   });
 });

@@ -12,6 +12,7 @@ import {
   RbacConflictError,
   RbacDomainError,
   RbacStoreUnavailableError,
+  RbacValidationError,
   type RbacTarget,
 } from '@/modules/rbac/domain/errors/rbac.errors';
 import {
@@ -32,8 +33,8 @@ export interface RbacMutationResult<T> {
   readonly value: T;
 }
 
-const UNIQUE_VIOLATION = '23505';
-const FOREIGN_KEY_VIOLATION = '23503';
+const CONFLICT_CODES = new Set(['23505', '23503', '23001']);
+const INVALID_INPUT_CODES = new Set(['22P02', '22001']);
 
 function driverCode(driver: unknown): string | undefined {
   if (typeof driver !== 'object' || driver === null || !('code' in driver)) {
@@ -51,8 +52,11 @@ export function translateRbacStoreError(error: unknown): Error {
   }
   if (error instanceof QueryFailedError) {
     const code = driverCode(error.driverError as unknown);
-    if (code === UNIQUE_VIOLATION || code === FOREIGN_KEY_VIOLATION) {
+    if (code !== undefined && CONFLICT_CODES.has(code)) {
       return new RbacConflictError(RBAC_CONFLICTS.CONSTRAINT);
+    }
+    if (code !== undefined && INVALID_INPUT_CODES.has(code)) {
+      return new RbacValidationError('request');
     }
   }
   return error instanceof Error ? error : new RbacStoreUnavailableError();

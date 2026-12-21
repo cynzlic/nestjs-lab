@@ -310,7 +310,7 @@ export class InMemoryDataSource {
         ),
       );
       if (children.length > 0 && key.onDelete === 'restrict') {
-        throw constraintError(key.child, '23503');
+        throw constraintError(key.child, '23001');
       }
       this.removeRows(key.child, children);
     }

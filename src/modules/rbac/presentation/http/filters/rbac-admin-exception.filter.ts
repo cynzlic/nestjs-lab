@@ -1,8 +1,8 @@
 import {
   type ArgumentsHost,
-  BadRequestException,
   Catch,
   type ExceptionFilter,
+  HttpException,
   HttpStatus,
   Inject,
 } from '@nestjs/common';
@@ -19,6 +19,7 @@ import {
   RBAC_AUDIT_PORT,
   type RbacAuditPort,
 } from '@/modules/rbac/application/ports/rbac-audit.port';
+import { translateRbacStoreError } from '@/modules/rbac/application/services/rbac-mutation.service';
 import {
   RbacConflictError,
   RbacDomainError,
@@ -27,7 +28,25 @@ import {
 } from '@/modules/rbac/domain/errors/rbac.errors';
 
 type AccessError = AuthorizationError | InvalidSessionError | CsrfRejectedError;
-type HandledError = RbacDomainError | BadRequestException | AccessError;
+
+interface Rendered {
+  readonly status: number;
+  readonly body: unknown;
+  readonly code: string;
+}
+
+const INTERNAL_ERROR = {
+  code: 'internal_error',
+  message: 'An unexpected error occurred.',
+} as const;
+
+function isAccessError(exception: unknown): exception is AccessError {
+  return (
+    exception instanceof AuthorizationError ||
+    exception instanceof InvalidSessionError ||
+    exception instanceof CsrfRejectedError
+  );
+}
 
 function rbacStatus(exception: RbacDomainError): number {
   if (exception instanceof RbacValidationError) {
@@ -42,31 +61,51 @@ function rbacStatus(exception: RbacDomainError): number {
   return HttpStatus.SERVICE_UNAVAILABLE;
 }
 
-function rbacBody(exception: RbacDomainError): Record<string, unknown> {
-  const body = { code: exception.code, message: exception.message };
-  return exception instanceof RbacValidationError
-    ? { ...body, details: [{ field: exception.field, issue: 'invalid' }] }
-    : body;
+function renderRbac(exception: RbacDomainError): Rendered {
+  const base = { code: exception.code, message: exception.message };
+  return {
+    status: rbacStatus(exception),
+    code: exception.code,
+    body:
+      exception instanceof RbacValidationError
+        ? { ...base, details: [{ field: exception.field, issue: 'invalid' }] }
+        : base,
+  };
 }
 
-function codeOf(response: unknown): string {
+function codeOf(response: unknown, status: number): string {
   if (typeof response === 'object' && response !== null) {
     const code: unknown = (response as Record<string, unknown>).code;
     if (typeof code === 'string') {
       return code;
     }
   }
-  return 'bad_request';
+  return status === Number(HttpStatus.BAD_REQUEST)
+    ? 'bad_request'
+    : `http_${status}`;
 }
 
-@Catch(
-  RbacDomainError,
-  BadRequestException,
-  AuthorizationError,
-  InvalidSessionError,
-  CsrfRejectedError,
-)
-export class RbacAdminExceptionFilter implements ExceptionFilter<HandledError> {
+function renderHttp(exception: HttpException): Rendered {
+  const status = exception.getStatus();
+  const body = exception.getResponse();
+  return { status, body, code: codeOf(body, status) };
+}
+
+function renderUnexpected(exception: unknown): Rendered {
+  const translated =
+    exception instanceof Error ? translateRbacStoreError(exception) : null;
+  if (translated instanceof RbacDomainError) {
+    return renderRbac(translated);
+  }
+  return {
+    status: HttpStatus.INTERNAL_SERVER_ERROR,
+    code: INTERNAL_ERROR.code,
+    body: INTERNAL_ERROR,
+  };
+}
+
+@Catch()
+export class RbacAdminExceptionFilter implements ExceptionFilter {
   private readonly access = new AuthorizationExceptionFilter();
 
   constructor(
@@ -74,24 +113,32 @@ export class RbacAdminExceptionFilter implements ExceptionFilter<HandledError> {
     private readonly audit: RbacAuditPort,
   ) {}
 
-  catch(exception: HandledError, host: ArgumentsHost): void {
+  catch(exception: unknown, host: ArgumentsHost): void {
     const http = host.switchToHttp();
     const request = http.getRequest<AuthorizationRequest>();
-    const reply = http.getResponse<FastifyReply>();
 
+    if (isAccessError(exception)) {
+      this.reject(request, this.accessStatus(exception), exception.code);
+      this.access.catch(exception, host);
+      return;
+    }
+    const rendered = this.render(exception);
+    this.reject(request, rendered.status, rendered.code);
+    void http
+      .getResponse<FastifyReply>()
+      .header('Cache-Control', 'no-store')
+      .code(rendered.status)
+      .send(rendered.body);
+  }
+
+  private render(exception: unknown): Rendered {
     if (exception instanceof RbacDomainError) {
-      this.reject(request, rbacStatus(exception), exception.code);
-      this.send(reply, rbacStatus(exception), rbacBody(exception));
-      return;
+      return renderRbac(exception);
     }
-    if (exception instanceof BadRequestException) {
-      const response = exception.getResponse();
-      this.reject(request, HttpStatus.BAD_REQUEST, codeOf(response));
-      this.send(reply, HttpStatus.BAD_REQUEST, response);
-      return;
+    if (exception instanceof HttpException) {
+      return renderHttp(exception);
     }
-    this.reject(request, this.accessStatus(exception), exception.code);
-    this.access.catch(exception, host);
+    return renderUnexpected(exception);
   }
 
   private accessStatus(exception: AccessError): number {
@@ -117,9 +164,5 @@ export class RbacAdminExceptionFilter implements ExceptionFilter<HandledError> {
       status,
       code,
     });
-  }
-
-  private send(reply: FastifyReply, status: number, body: unknown): void {
-    void reply.header('Cache-Control', 'no-store').code(status).send(body);
   }
 }

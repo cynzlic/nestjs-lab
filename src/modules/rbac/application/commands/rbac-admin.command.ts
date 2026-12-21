@@ -22,7 +22,7 @@ export interface CreateGrantCommand {
 }
 
 export interface UpdateGrantCommand {
-  readonly actions?: readonly string[];
+  readonly actions: readonly string[];
 }
 
 export interface ReplaceUserRolesCommand {
