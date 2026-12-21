@@ -135,6 +135,25 @@ describe('validateConfig (startup)', () => {
     }
   });
 
+  it.each(['*', 'https://app.test/', 'https://ok.test,https://*.evil.test'])(
+    'fails startup when AUTH_TRUSTED_ORIGINS contains a non-exact origin (%s)',
+    (origins) => {
+      expect(() =>
+        validateConfig({ ...BASE_ENV, AUTH_TRUSTED_ORIGINS: origins }),
+      ).toThrow(/AUTH_TRUSTED_ORIGINS/);
+    },
+  );
+
+  it('accepts a list of exact trusted origins', () => {
+    const config = validateConfig({
+      ...BASE_ENV,
+      AUTH_TRUSTED_ORIGINS: 'https://app.test, http://localhost:4200',
+    });
+    expect(config.AUTH_TRUSTED_ORIGINS).toBe(
+      'https://app.test, http://localhost:4200',
+    );
+  });
+
   it('rejects an unknown SameSite mode', () => {
     const { error } = configValidationSchema.validate(
       { ...BASE_ENV, AUTH_COOKIE_SAME_SITE: 'lax' },

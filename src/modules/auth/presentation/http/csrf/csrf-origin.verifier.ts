@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import type { FastifyRequest } from 'fastify';
 import { ConfigService } from '@/core/config/config.service';
+import { parseTrustedOrigins, toOrigin } from '@/core/http/origins';
 
 export const CSRF_HEADER = 'x-csrf-protection';
 const CSRF_HEADER_VALUE = '1';
@@ -12,21 +13,6 @@ type HeaderSource = Pick<FastifyRequest, 'method' | 'headers'>;
 function headerValue(request: HeaderSource, name: string): string | undefined {
   const value = request.headers[name];
   return Array.isArray(value) ? value[0] : value;
-}
-
-export function toOrigin(url: string): string | null {
-  try {
-    return new URL(url).origin;
-  } catch {
-    return null;
-  }
-}
-
-export function parseTrustedOrigins(raw: string | undefined): string[] {
-  return (raw ?? '')
-    .split(',')
-    .map((origin) => origin.trim())
-    .filter((origin) => origin.length > 0);
 }
 
 export function isStateChangingMethod(method: string): boolean {
