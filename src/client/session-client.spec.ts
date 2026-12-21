@@ -183,6 +183,31 @@ describe('createSessionClient', () => {
     expect(refreshCalls()).toHaveLength(1);
   });
 
+  it('stops refreshing after the session expired until it is reset', async () => {
+    let refreshStatus = 401;
+    const { client, options, refreshCalls } = setup((url) =>
+      Promise.resolve(
+        url === REFRESH
+          ? refreshStatus === 204
+            ? noContent()
+            : invalidSession()
+          : invalidSession(),
+      ),
+    );
+
+    await client.request('/a');
+    await client.request('/b');
+    await client.request('/c');
+
+    expect(refreshCalls()).toHaveLength(1);
+    expect(options.onSessionExpired).toHaveBeenCalledTimes(1);
+
+    client.resetSession();
+    refreshStatus = 204;
+    await client.request('/d');
+    expect(refreshCalls()).toHaveLength(2);
+  });
+
   it('clears user state when the replay still returns 401', async () => {
     const { client, options, fetchMock } = setup((url) =>
       Promise.resolve(url === REFRESH ? noContent() : invalidSession()),

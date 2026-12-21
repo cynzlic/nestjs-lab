@@ -75,6 +75,7 @@ export class AuthExceptionFilter implements ExceptionFilter<AuthDomainError> {
       void reply.header('Retry-After', String(retryAfter));
     }
 
+    void reply.header('Cache-Control', 'no-store');
     void reply.code(status).send({
       code: exception.code,
       message: exception.message,

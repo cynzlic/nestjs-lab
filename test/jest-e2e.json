@@ -1,7 +1,13 @@
 {
-  "moduleFileExtensions": ["js", "json", "ts"],
+  "moduleFileExtensions": [
+    "js",
+    "json",
+    "ts"
+  ],
   "rootDir": "..",
-  "roots": ["<rootDir>/test"],
+  "roots": [
+    "<rootDir>/test"
+  ],
   "testEnvironment": "node",
   "testRegex": ".e2e-spec.ts$",
   "transform": {
@@ -16,7 +22,11 @@
   "collectCoverageFrom": [
     "src/modules/auth/**/*.ts",
     "src/modules/rbac/**/*.ts",
+    "src/modules/authorization/**/*.ts",
+    "src/core/http/**/*.ts",
+    "src/core/openapi/**/*.ts",
     "!**/*.spec.ts",
+    "!**/*.module.ts",
     "!**/testing/**"
   ],
   "coverageDirectory": "<rootDir>/coverage/e2e"

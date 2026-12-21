@@ -179,6 +179,10 @@ describe('AuthExceptionFilter', () => {
 
     filter.catch(new VerificationAttemptsExceededError(), host);
 
-    expect(reply.header).not.toHaveBeenCalled();
+    expect(reply.header).not.toHaveBeenCalledWith(
+      'Retry-After',
+      expect.anything(),
+    );
+    expect(reply.header).toHaveBeenCalledWith('Cache-Control', 'no-store');
   });
 });

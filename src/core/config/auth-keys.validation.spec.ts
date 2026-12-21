@@ -144,6 +144,19 @@ describe('validateConfig (startup)', () => {
     },
   );
 
+  it('refuses to publish OpenAPI in production', () => {
+    expect(() =>
+      validateConfig({
+        ...BASE_ENV,
+        NODE_ENV: 'production',
+        OPENAPI_ENABLED: 'true',
+      }),
+    ).toThrow(/OPENAPI_ENABLED/);
+    expect(
+      validateConfig({ ...BASE_ENV, NODE_ENV: 'production' }).OPENAPI_ENABLED,
+    ).toBe(false);
+  });
+
   it('accepts a list of exact trusted origins', () => {
     const config = validateConfig({
       ...BASE_ENV,

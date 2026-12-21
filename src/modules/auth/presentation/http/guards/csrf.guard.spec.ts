@@ -1,7 +1,7 @@
 import type { ExecutionContext } from '@nestjs/common';
 import { makeConfig } from '@auth/testing/auth-config.fixture';
 import { CsrfRejectedError } from '@auth/domain/errors/auth.errors';
-import { CsrfOriginVerifier } from '../csrf/csrf-origin.verifier';
+import { CsrfOriginVerifier } from '@/core/http/csrf-origin.verifier';
 import { CsrfGuard } from './csrf.guard';
 
 function contextFor(

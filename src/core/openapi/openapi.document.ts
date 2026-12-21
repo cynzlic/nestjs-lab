@@ -11,8 +11,6 @@ import {
   type AuthorizationExtension,
 } from '@/modules/authorization/presentation/http/decorators/operation-openapi';
 
-export const OPENAPI_PATH = '/openapi.json';
-
 export const AUTHORITATIVE_NOTE =
   'Security requirements and x-authorization extensions are generated from ' +
   'server-side operation metadata. The server metadata is authoritative: ' +

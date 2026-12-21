@@ -7,7 +7,7 @@ import {
 import type {} from '@fastify/cookie';
 import type { FastifyRequest } from 'fastify';
 import { SESSION_COOKIES } from '@auth/domain/policies/session.policy';
-import { CsrfOriginVerifier } from '@auth/presentation/http/csrf/csrf-origin.verifier';
+import { CsrfOriginVerifier } from '@/core/http/csrf-origin.verifier';
 import {
   AUTHORIZATION_AUDIT_EVENTS,
   AUTHORIZATION_AUDIT_PORT,
@@ -32,12 +32,24 @@ export type AuthorizationRequest = FastifyRequest & {
   authorization?: AuthorizationGrant;
 };
 
+function headerOccurrences(request: FastifyRequest, name: string): number {
+  const raw = request.raw?.rawHeaders ?? [];
+  let count = 0;
+  for (let index = 0; index < raw.length; index += 2) {
+    if (raw[index].toLowerCase() === name) {
+      count += 1;
+    }
+  }
+  return count;
+}
+
 function receiptHeader(
   request: FastifyRequest,
   header: string,
 ): string | undefined {
-  const value = request.headers[header.toLowerCase()];
-  if (Array.isArray(value)) {
+  const name = header.toLowerCase();
+  const value = request.headers[name];
+  if (Array.isArray(value) || headerOccurrences(request, name) > 1) {
     return '';
   }
   return value;
