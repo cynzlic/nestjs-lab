@@ -13,6 +13,7 @@ import {
 
 import { AppModule } from './core/app/app.module';
 import { ConfigService } from '@/core/config/config.service';
+import { buildCorsOptions } from '@/core/http/cors.options';
 
 async function bootstrap() {
   initializeTransactionalContext({ storageDriver: StorageDriver.AUTO });
@@ -30,19 +31,13 @@ async function bootstrap() {
     }),
   );
 
-  app.enableCors({
-    origin: [
-      'http://localhost:5174',
-      'http://localhost:4200',
-      'http://localhost:8080',
-    ],
-    methods: 'GET,HEAD,PUT,PATCH,POST,DELETE',
-    credentials: true,
-    preflightContinue: false,
-    optionsSuccessStatus: 204,
-  });
-
   const configService = app.get(ConfigService);
+
+  app.enableCors(
+    buildCorsOptions({
+      trustedOrigins: configService.get('AUTH_TRUSTED_ORIGINS'),
+    }),
+  );
 
   await app.register(fastifyCookie, {
     secret: configService.get('COOKIE_SECRET'),

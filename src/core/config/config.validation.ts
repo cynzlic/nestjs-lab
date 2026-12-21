@@ -1,6 +1,7 @@
 import * as Joi from 'joi';
 import { Config } from './config.types';
 import { assertAuthKeys } from './auth-keys.validation';
+import { findTrustedOriginProblems } from '@/core/http/origins';
 
 export const configValidationSchema = Joi.object<Config>({
   PORT: Joi.number().port().required(),
@@ -36,7 +37,14 @@ export const configValidationSchema = Joi.object<Config>({
   JWT_ISSUER: Joi.string().trim().required(),
   JWT_AUDIENCE: Joi.string().trim().required(),
   AUTH_COOKIE_SAME_SITE: Joi.string().valid('strict', 'none').default('strict'),
-  AUTH_TRUSTED_ORIGINS: Joi.string().allow('').default(''),
+  AUTH_TRUSTED_ORIGINS: Joi.string()
+    .allow('')
+    .default('')
+    .custom((value: string, helpers) =>
+      findTrustedOriginProblems(value).length === 0
+        ? value
+        : helpers.error('any.invalid'),
+    ),
 
   LOGIN_EMAIL_CONFIRMATION_ENABLED: Joi.boolean().default(false),
   LOGIN_EMAIL_CONFIRMATION_METHOD: Joi.string()

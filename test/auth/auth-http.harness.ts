@@ -13,6 +13,7 @@ import {
 } from '@nestjs/platform-fastify';
 import { ThrottlerModule } from '@nestjs/throttler';
 import fastifyCookie from '@fastify/cookie';
+import type { FastifyCorsOptions } from '@fastify/cors';
 import { DataSource } from 'typeorm';
 import type { InjectOptions, Response } from 'light-my-request';
 import { ConfigService } from '@/core/config/config.service';
@@ -129,6 +130,7 @@ export type HttpMethod = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
 export interface HarnessExtras {
   controllers?: Type<unknown>[];
   providerOverrides?: ReadonlyArray<[InjectionToken, unknown]>;
+  cors?: FastifyCorsOptions;
 }
 
 export interface RequestOptions {
@@ -212,6 +214,9 @@ export async function createAuthHttpHarness(
     new FastifyAdapter(),
     { logger: logs },
   );
+  if (extras.cors) {
+    app.enableCors(extras.cors);
+  }
   await app.register(fastifyCookie);
   await app.init();
   await app.getHttpAdapter().getInstance().ready();
