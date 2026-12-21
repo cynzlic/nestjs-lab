@@ -1,6 +1,7 @@
 import type { ExecutionContext } from '@nestjs/common';
 import { makeConfig } from '@auth/testing/auth-config.fixture';
 import { CsrfRejectedError } from '@auth/domain/errors/auth.errors';
+import { CsrfOriginVerifier } from '../csrf/csrf-origin.verifier';
 import { CsrfGuard } from './csrf.guard';
 
 function contextFor(
@@ -15,7 +16,7 @@ function contextFor(
 
 describe('CsrfGuard', () => {
   const audit = { record: jest.fn() };
-  const guard = new CsrfGuard(makeConfig(), audit);
+  const guard = new CsrfGuard(new CsrfOriginVerifier(makeConfig()), audit);
 
   beforeEach(() => audit.record.mockClear());
 

@@ -263,7 +263,7 @@ describe('Session lifecycle (integration)', () => {
         const res = await me(cookieValue(login, 'access_token'));
 
         expect(res.statusCode).toBe(403);
-        expect(res.json()).toMatchObject({ code: 'forbidden' });
+        expect(res.json()).toMatchObject({ code: 'permission_denied' });
       });
 
       it.each([

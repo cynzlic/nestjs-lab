@@ -10,7 +10,6 @@ import { RbacSnapshotService } from './application/services/rbac-snapshot.servic
 import { RbacDecisionService } from './application/services/rbac-decision.service';
 import { RBAC_POLICY_STORE_PORT } from './application/ports/rbac-policy-store.port';
 import { TypeormRbacPolicyStore } from './infrastructure/persistence/typeorm-rbac-policy.store';
-import { RolesGuard } from './presentation/http/roles.guard';
 
 @Module({
   imports: [
@@ -27,13 +26,7 @@ import { RolesGuard } from './presentation/http/roles.guard';
     RbacSnapshotService,
     RbacDecisionService,
     { provide: RBAC_POLICY_STORE_PORT, useClass: TypeormRbacPolicyStore },
-    RolesGuard,
   ],
-  exports: [
-    RoleAssignmentService,
-    RoleQueryService,
-    RbacDecisionService,
-    RolesGuard,
-  ],
+  exports: [RoleAssignmentService, RoleQueryService, RbacDecisionService],
 })
 export class RbacModule {}

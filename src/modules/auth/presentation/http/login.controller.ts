@@ -31,6 +31,7 @@ import {
   type LoginRequestBody,
   type LoginResendRequestBody,
 } from './schemas/login.schema';
+import { PublicOperation } from '@/modules/authorization/presentation/http/decorators/operation.decorator';
 
 @Controller('auth/login')
 @UseGuards(AuditedThrottlerGuard, CsrfGuard)
@@ -42,6 +43,7 @@ export class LoginController {
     private readonly cookies: AuthCookieService,
   ) {}
 
+  @PublicOperation('auth.login')
   @Post()
   @Throttle({ default: LOGIN_IP_RATE_LIMIT })
   async login(
@@ -61,6 +63,7 @@ export class LoginController {
     return result.challenge;
   }
 
+  @PublicOperation('auth.login.confirm')
   @Post('confirm')
   @HttpCode(HttpStatus.NO_CONTENT)
   async confirm(
@@ -77,6 +80,7 @@ export class LoginController {
     this.cookies.setSessionCookies(reply, tokens);
   }
 
+  @PublicOperation('auth.login.resend')
   @Post('resend')
   @HttpCode(HttpStatus.ACCEPTED)
   resend(

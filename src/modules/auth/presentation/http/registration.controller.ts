@@ -35,6 +35,7 @@ import {
   type RegisterRequestBody,
   type ResendRequestBody,
 } from './schemas/registration.schema';
+import { PublicOperation } from '@/modules/authorization/presentation/http/decorators/operation.decorator';
 
 @Controller('auth/register')
 @UseGuards(RegistrationThrottlerGuard)
@@ -45,6 +46,7 @@ export class RegistrationController {
     private readonly verificationService: VerificationService,
   ) {}
 
+  @PublicOperation('auth.register')
   @Post()
   @RegistrationRateLimit()
   async register(
@@ -60,6 +62,7 @@ export class RegistrationController {
     return result;
   }
 
+  @PublicOperation('auth.register.confirm')
   @Post('confirm')
   @Throttle({ default: REGISTRATION_CONFIRM_RATE_LIMIT })
   @HttpCode(HttpStatus.OK)
@@ -75,6 +78,7 @@ export class RegistrationController {
         );
   }
 
+  @PublicOperation('auth.register.resend')
   @Post('resend')
   @RegistrationRateLimit()
   @HttpCode(HttpStatus.ACCEPTED)

@@ -20,7 +20,7 @@ import { RegistrationController } from './presentation/http/registration.control
 import { SessionController } from './presentation/http/session.controller';
 import { AuthCookieService } from './presentation/http/cookies/auth-cookie.service';
 import { CsrfGuard } from './presentation/http/guards/csrf.guard';
-import { AccessTokenGuard } from './presentation/http/guards/access-token.guard';
+import { CsrfOriginVerifier } from './presentation/http/csrf/csrf-origin.verifier';
 import { RegistrationService } from './application/services/registration.service';
 import { VerificationService } from './application/services/verification.service';
 import { VerificationDispatchService } from './application/services/verification-dispatch.service';
@@ -75,8 +75,8 @@ import { RoleAssignmentService } from '@/modules/rbac/application/services/role-
       useClass: InMemoryLoginFailureLimiter,
     },
     AuthCookieService,
+    CsrfOriginVerifier,
     CsrfGuard,
-    AccessTokenGuard,
     { provide: HMAC_SECRET_PORT, useClass: HmacSecretService },
     { provide: PASSWORD_HASHER_PORT, useClass: Argon2PasswordHasher },
     { provide: MAIL_SENDER_PORT, useClass: NodemailerMailSender },
@@ -84,6 +84,11 @@ import { RoleAssignmentService } from '@/modules/rbac/application/services/role-
     { provide: AUTH_TOKEN_PORT, useClass: JwtTokenService },
     { provide: AUTH_AUDIT_PORT, useClass: StructuredAuthAuditLogger },
   ],
-  exports: [AccessTokenGuard, SessionAccessService, CsrfGuard, AUTH_AUDIT_PORT],
+  exports: [
+    SessionAccessService,
+    CsrfOriginVerifier,
+    CsrfGuard,
+    AUTH_AUDIT_PORT,
+  ],
 })
 export class AuthModule {}

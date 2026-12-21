@@ -6,11 +6,14 @@ import {
 } from '@nestjs/terminus';
 import { ConfigService } from '@/core/config/config.service';
 import { makeConfig } from '@auth/testing/auth-config.fixture';
+import { AuthorizationHealthService } from '@/modules/authorization/application/services/authorization-health.service';
 import { HealthService } from './health.service';
 
 describe('HealthService', () => {
   const check = jest.fn();
   const pingCheck = jest.fn();
+  const readiness = jest.fn();
+  const auditChannelStatus = jest.fn();
 
   async function createService(
     config: ConfigService = makeConfig(),
@@ -22,6 +25,10 @@ describe('HealthService', () => {
         { provide: HealthCheckService, useValue: { check } },
         { provide: TypeOrmHealthIndicator, useValue: { pingCheck } },
         { provide: ConfigService, useValue: config },
+        {
+          provide: AuthorizationHealthService,
+          useValue: { readiness, auditChannelStatus },
+        },
       ],
     }).compile();
 
@@ -31,6 +38,10 @@ describe('HealthService', () => {
   beforeEach(() => {
     check.mockReset();
     pingCheck.mockReset();
+    readiness.mockReset().mockReturnValue({ ready: true, routeDefects: 0 });
+    auditChannelStatus
+      .mockReset()
+      .mockReturnValue({ healthy: true, consecutiveFailures: 0 });
   });
 
   it('returns an ok response without running any check', async () => {
@@ -45,7 +56,7 @@ describe('HealthService', () => {
     check.mockResolvedValue(result);
 
     await expect(service.checkHealth()).resolves.toBe(result);
-    expect(check).toHaveBeenCalledWith([]);
+    expect(check).toHaveBeenCalledWith([expect.any(Function)]);
   });
 
   it('readiness runs the auth key and database indicators', async () => {
@@ -57,9 +68,34 @@ describe('HealthService', () => {
 
     await expect(service.checkReadiness()).resolves.toEqual([
       { auth_keys: { status: 'up' } },
+      { authorization: { status: 'up' } },
       { database: { status: 'up' } },
     ]);
     expect(pingCheck).toHaveBeenCalledWith('database');
+  });
+
+  it('blocks readiness while route declarations are defective', async () => {
+    const service = await createService();
+    readiness.mockReturnValue({ ready: false, routeDefects: 2 });
+
+    expect(service.checkAuthorizationRoutes()).toEqual({
+      authorization: { status: 'down', routeDefects: 2 },
+    });
+  });
+
+  it('reports the audit log channel without blocking readiness', async () => {
+    const service = await createService();
+    expect(service.checkAuditChannel()).toEqual({
+      audit_log: { status: 'up' },
+    });
+
+    auditChannelStatus.mockReturnValue({
+      healthy: false,
+      consecutiveFailures: 3,
+    });
+    expect(service.checkAuditChannel()).toEqual({
+      audit_log: { status: 'down', consecutiveFailures: 3 },
+    });
   });
 
   it('reports auth keys down (without values) when a key is short', async () => {
