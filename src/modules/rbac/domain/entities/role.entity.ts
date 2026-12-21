@@ -9,6 +9,7 @@ import {
 
 export const ROLES = {
   USER: 'user',
+  ADMIN: 'admin',
 } as const;
 
 export type RoleName = ValueOf<typeof ROLES>;
@@ -21,8 +22,14 @@ export class RoleEntity {
 
   @Index('idx_roles_name_unique', { unique: true })
   @Column({ type: 'varchar', length: 64 })
-  name!: RoleName;
+  name!: string;
+
+  @Column({ type: 'varchar', length: 500, nullable: true })
+  description!: string | null;
 
   @CreateDateColumn({ name: 'created_at', type: 'timestamptz' })
   createdAt!: Date;
+
+  @Column({ name: 'updated_at', type: 'timestamptz', default: () => 'now()' })
+  updatedAt!: Date;
 }

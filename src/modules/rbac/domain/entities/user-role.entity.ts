@@ -34,7 +34,7 @@ export class UserRoleEntity {
   })
   user!: UserEntity;
 
-  @ManyToOne(() => RoleEntity, { onDelete: 'CASCADE' })
+  @ManyToOne(() => RoleEntity, { onDelete: 'RESTRICT' })
   @JoinColumn({
     name: 'role_id',
     foreignKeyConstraintName: 'fk_user_roles_role_id',

@@ -1,5 +1,6 @@
 import {
   isPermissionSegment,
+  normalizePermissionAction,
   parsePermissionAction,
   permissionKey,
 } from './permission.policy';
@@ -38,5 +39,25 @@ describe('permission policy', () => {
     expect(isPermissionSegment('read_self')).toBe(true);
     expect(isPermissionSegment('1read')).toBe(false);
     expect(isPermissionSegment(null)).toBe(false);
+  });
+
+  it('accepts the extended grammar with dots and dashes', () => {
+    expect(parsePermissionAction('users@read_any')).toEqual({
+      permission: 'users',
+      action: 'read_any',
+    });
+    expect(parsePermissionAction('billing.invoices@re-send')).toEqual({
+      permission: 'billing.invoices',
+      action: 're-send',
+    });
+  });
+
+  it('normalizes permission and action input', () => {
+    expect(normalizePermissionAction(' Users ', 'READ')).toEqual({
+      permission: 'users',
+      action: 'read',
+    });
+    expect(normalizePermissionAction('users', 7)).toBeNull();
+    expect(normalizePermissionAction('us ers', 'read')).toBeNull();
   });
 });
