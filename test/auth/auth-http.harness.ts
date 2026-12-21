@@ -1,5 +1,11 @@
 import { randomUUID } from 'crypto';
-import { Global, type LoggerService, Module } from '@nestjs/common';
+import {
+  Global,
+  type LoggerService,
+  Module,
+  type InjectionToken,
+  type Type,
+} from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import {
   FastifyAdapter,
@@ -22,6 +28,9 @@ import { TEST_AUTH_ENV } from '@auth/testing/auth-config.fixture';
 import { InMemoryDataSource } from '@auth/testing/in-memory-data-source';
 import { ROLES, RoleEntity } from '@/modules/rbac/domain/entities/role.entity';
 import { UserRoleEntity } from '@/modules/rbac/domain/entities/user-role.entity';
+import { RolePermissionEntity } from '@/modules/rbac/domain/entities/role-permission.entity';
+import { RbacPolicyEntity } from '@/modules/rbac/domain/entities/rbac-policy.entity';
+import { AuthorizationModule } from '@/modules/authorization/authorization.module';
 
 export const SELF_ORIGIN = TEST_AUTH_ENV.APP_PUBLIC_URL;
 export const TRUSTED_ORIGIN = TEST_AUTH_ENV.AUTH_TRUSTED_ORIGINS;
@@ -106,7 +115,20 @@ export interface AuthHttpHarness {
   ): Promise<string>;
   post(url: string, options?: RequestOptions): Promise<Response>;
   get(url: string, options?: RequestOptions): Promise<Response>;
+  request(
+    method: HttpMethod,
+    url: string,
+    options?: RequestOptions,
+  ): Promise<Response>;
+  userRoleId: string;
   close(): Promise<void>;
+}
+
+export type HttpMethod = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
+
+export interface HarnessExtras {
+  controllers?: Type<unknown>[];
+  providerOverrides?: ReadonlyArray<[InjectionToken, unknown]>;
 }
 
 export interface RequestOptions {
@@ -126,6 +148,7 @@ function passwordHash(): Promise<string> {
 
 export async function createAuthHttpHarness(
   overrides: Record<string, unknown> = {},
+  extras: HarnessExtras = {},
 ): Promise<AuthHttpHarness> {
   const env: Record<string, unknown> = {
     ...TEST_AUTH_ENV,
@@ -148,6 +171,16 @@ export async function createAuthHttpHarness(
     createdAt: new Date(),
   });
   db.seed(RoleEntity, [userRole]);
+  db.seed(RbacPolicyEntity, [
+    Object.assign(new RbacPolicyEntity(), { id: 1, version: '1' }),
+  ]);
+  db.seed(RolePermissionEntity, [
+    Object.assign(new RolePermissionEntity(), {
+      roleId: userRole.id,
+      permission: 'profile',
+      action: 'read',
+    }),
+  ]);
 
   @Global()
   @Module({
@@ -159,16 +192,21 @@ export async function createAuthHttpHarness(
   })
   class TestInfrastructureModule {}
 
-  const moduleRef = await Test.createTestingModule({
+  let builder = Test.createTestingModule({
     imports: [
       TestInfrastructureModule,
       ThrottlerModule.forRoot([{ ttl: 60_000, limit: 1_000 }]),
       AuthModule,
+      AuthorizationModule,
     ],
+    controllers: extras.controllers ?? [],
   })
     .overrideProvider(MAIL_SENDER_PORT)
-    .useValue(mail)
-    .compile();
+    .useValue(mail);
+  for (const [token, value] of extras.providerOverrides ?? []) {
+    builder = builder.overrideProvider(token).useValue(value);
+  }
+  const moduleRef = await builder.compile();
 
   const app = moduleRef.createNestApplication<NestFastifyApplication>(
     new FastifyAdapter(),
@@ -179,7 +217,7 @@ export async function createAuthHttpHarness(
   await app.getHttpAdapter().getInstance().ready();
 
   const send = (
-    method: 'GET' | 'POST',
+    method: HttpMethod,
     url: string,
     options: RequestOptions = {},
   ) => {
@@ -188,7 +226,7 @@ export async function createAuthHttpHarness(
       url,
       remoteAddress: options.ip ?? '203.0.113.10',
       headers: {
-        ...(method === 'POST' ? { origin: SELF_ORIGIN } : {}),
+        ...(method === 'GET' ? {} : { origin: SELF_ORIGIN }),
         ...options.headers,
       },
       cookies: options.cookies,
@@ -234,6 +272,8 @@ export async function createAuthHttpHarness(
     },
     post: (url, options) => send('POST', url, options),
     get: (url, options) => send('GET', url, options),
+    request: send,
+    userRoleId: userRole.id,
     close: () => app.close(),
   };
 }

@@ -83,6 +83,10 @@ export class InMemoryDataSource {
     return this.rows(entity).map((row) => clone(row) as T);
   }
 
+  clear(entity: EntityClass): void {
+    this.tables.set(tableOf(entity), []);
+  }
+
   failNext(error: Error): void {
     this.pendingFailure = error;
   }

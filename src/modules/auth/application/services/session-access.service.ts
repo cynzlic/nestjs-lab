@@ -66,7 +66,7 @@ export class SessionAccessService {
       return this.deny(use, verification.category, context);
     }
 
-    const user = await this.users.findById(verification.userId);
+    const user = await this.users.findStatusById(verification.userId);
     if (!isUserActive(user)) {
       return this.deny(use, SESSION_FAILURE_CATEGORIES.USER_INACTIVE, {
         ...context,

@@ -12,9 +12,6 @@ import {
 import { Throttle } from '@nestjs/throttler';
 import type {} from '@fastify/cookie';
 import type { FastifyReply, FastifyRequest } from 'fastify';
-import { ROLES } from '@/modules/rbac/domain/entities/role.entity';
-import { RequireRoles } from '@/modules/rbac/presentation/http/require-roles.decorator';
-import { RolesGuard } from '@/modules/rbac/presentation/http/roles.guard';
 import {
   CurrentUserService,
   type CurrentUserProfile,
@@ -24,10 +21,13 @@ import { SESSION_COOKIES } from '@auth/domain/policies/session.policy';
 import { REFRESH_IP_RATE_LIMIT } from '@auth/domain/policies/rate-limit.policy';
 import { AuthCookieService } from './cookies/auth-cookie.service';
 import { AuthExceptionFilter } from './filters/auth-exception.filter';
-import { AccessTokenGuard } from './guards/access-token.guard';
 import { AuditedThrottlerGuard } from './guards/audited-throttler.guard';
 import { CsrfGuard } from './guards/csrf.guard';
 import { CurrentUserId } from './decorators/current-user-id.decorator';
+import {
+  Operation,
+  PublicOperation,
+} from '@/modules/authorization/presentation/http/decorators/operation.decorator';
 
 @Controller('auth')
 @UseFilters(AuthExceptionFilter)
@@ -39,12 +39,12 @@ export class SessionController {
   ) {}
 
   @Get('me')
-  @UseGuards(AccessTokenGuard, RolesGuard)
-  @RequireRoles(ROLES.USER)
+  @Operation({ name: 'auth.me', permission: 'profile@read' })
   me(@CurrentUserId() userId: string): Promise<CurrentUserProfile> {
     return this.currentUser.getProfile(userId);
   }
 
+  @PublicOperation('auth.refresh')
   @Post('refresh')
   @HttpCode(HttpStatus.NO_CONTENT)
   @UseGuards(AuditedThrottlerGuard, CsrfGuard)
@@ -60,6 +60,7 @@ export class SessionController {
     this.cookies.setSessionCookies(reply, tokens);
   }
 
+  @PublicOperation('auth.logout')
   @Post('logout')
   @HttpCode(HttpStatus.NO_CONTENT)
   @UseGuards(CsrfGuard)

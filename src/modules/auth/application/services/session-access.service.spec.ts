@@ -19,7 +19,7 @@ function setup(user: UserEntity | null) {
     issuePair: jest.fn(),
     verify: jest.fn().mockReturnValue({ ok: true, userId: USER_ID }),
   };
-  const users = { findById: jest.fn().mockResolvedValue(user) };
+  const users = { findStatusById: jest.fn().mockResolvedValue(user) };
   const audit = { record: jest.fn() };
   const service = new SessionAccessService(
     users as unknown as UserLookupService,
@@ -66,7 +66,7 @@ describe('SessionAccessService', () => {
       await expect(
         service.authenticate('bad', { ip: '203.0.113.9' }),
       ).rejects.toThrow(InvalidSessionError);
-      expect(users.findById).not.toHaveBeenCalled();
+      expect(users.findStatusById).not.toHaveBeenCalled();
       expect(audit.record).toHaveBeenCalledWith('auth.access.denied', {
         category,
         userId: undefined,
@@ -101,7 +101,7 @@ describe('SessionAccessService', () => {
 
   it('propagates a database outage as 503, not 401', async () => {
     const { service, users } = setup(null);
-    users.findById.mockRejectedValue(
+    users.findStatusById.mockRejectedValue(
       new ServiceUnavailableError(UNAVAILABLE_DEPENDENCIES.DATABASE),
     );
     await expect(service.authenticate('access.jwt')).rejects.toThrow(

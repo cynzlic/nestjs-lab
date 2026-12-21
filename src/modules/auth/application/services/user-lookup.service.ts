@@ -12,6 +12,8 @@ import {
   UNAVAILABLE_DEPENDENCIES,
 } from '@auth/domain/errors/auth.errors';
 
+export type UserStatusView = Pick<UserEntity, 'id' | 'status'>;
+
 @Injectable()
 export class UserLookupService {
   constructor(
@@ -23,6 +25,15 @@ export class UserLookupService {
   findById(id: string): Promise<UserEntity | null> {
     return this.guard(() =>
       this.dataSource.getRepository(UserEntity).findOne({ where: { id } }),
+    );
+  }
+
+  findStatusById(id: string): Promise<UserStatusView | null> {
+    return this.guard(() =>
+      this.dataSource.getRepository(UserEntity).findOne({
+        where: { id },
+        select: { id: true, status: true },
+      }),
     );
   }
 

@@ -12,6 +12,7 @@ import {
   AUTH_SIGNING_KEY_NAMES,
   findAuthKeyProblems,
 } from '@/core/config/auth-keys.validation';
+import { AuthorizationHealthService } from '@/modules/authorization/application/services/authorization-health.service';
 
 const READINESS_KEY_NAMES = [
   ...AUTH_SIGNING_KEY_NAMES,
@@ -25,6 +26,7 @@ export class HealthService {
     private readonly healthIndicatorService: HealthIndicatorService,
     private readonly database: TypeOrmHealthIndicator,
     private readonly config: ConfigService,
+    private readonly authorization: AuthorizationHealthService,
   ) {}
 
   getEmptyResponse(): HealthCheckResult {
@@ -35,14 +37,28 @@ export class HealthService {
   }
 
   checkHealth() {
-    return this.healthCheckService.check([]);
+    return this.healthCheckService.check([() => this.checkAuditChannel()]);
   }
 
   checkReadiness(): Promise<HealthCheckResult> {
     return this.healthCheckService.check([
       () => this.checkAuthKeys(),
+      () => this.checkAuthorizationRoutes(),
       () => this.database.pingCheck('database'),
     ]);
+  }
+
+  checkAuthorizationRoutes(): HealthIndicatorResult {
+    const { ready, routeDefects } = this.authorization.readiness();
+    const indicator = this.healthIndicatorService.check('authorization');
+    return ready ? indicator.up() : indicator.down({ routeDefects });
+  }
+
+  checkAuditChannel(): HealthIndicatorResult {
+    const { healthy, consecutiveFailures } =
+      this.authorization.auditChannelStatus();
+    const indicator = this.healthIndicatorService.check('audit_log');
+    return healthy ? indicator.up() : indicator.down({ consecutiveFailures });
   }
 
   checkAuthKeys(): HealthIndicatorResult {

@@ -18,9 +18,9 @@ export const USER_STATUSES = {
 
 export type UserStatus = ValueOf<typeof USER_STATUSES>;
 
-export function isUserActive(
-  user: Pick<UserEntity, 'status'> | null,
-): user is UserEntity {
+export function isUserActive<T extends Pick<UserEntity, 'status'>>(
+  user: T | null,
+): user is T {
   return user !== null && user.status === USER_STATUSES.ACTIVE;
 }
 

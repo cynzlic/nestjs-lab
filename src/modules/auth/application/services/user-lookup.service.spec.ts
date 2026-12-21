@@ -24,6 +24,22 @@ describe('UserLookupService', () => {
     });
   });
 
+  it('reads only id and status for session checks', async () => {
+    const findOne = jest
+      .fn()
+      .mockResolvedValue({ id: 'user-1', status: 'active' });
+    const { service } = setup(findOne);
+
+    await expect(service.findStatusById('user-1')).resolves.toEqual({
+      id: 'user-1',
+      status: 'active',
+    });
+    expect(findOne).toHaveBeenCalledWith({
+      where: { id: 'user-1' },
+      select: { id: true, status: true },
+    });
+  });
+
   it('maps a database outage to ServiceUnavailableError and audits it', async () => {
     const { service, audit } = setup(
       jest
