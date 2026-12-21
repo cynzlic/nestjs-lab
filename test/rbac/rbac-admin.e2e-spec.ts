@@ -10,6 +10,7 @@ import {
   RBAC_POLICY_STORE_PORT,
   type RbacPolicyStorePort,
 } from '@/modules/rbac/application/ports/rbac-policy-store.port';
+import { RoleAdminService } from '@/modules/rbac/application/services/role-admin.service';
 import { RbacBootstrapService } from '@/modules/rbac/application/services/rbac-bootstrap.service';
 import { RbacHealthService } from '@/modules/rbac/application/services/rbac-health.service';
 import { PermissionEntity } from '@/modules/rbac/domain/entities/permission.entity';
@@ -629,7 +630,9 @@ describe('RBAC admin API (integration)', () => {
           'grant_exists',
         );
         expectError(
-          await asAdmin('PUT', `/admin/rbac/grants/${MISSING}`, {}),
+          await asAdmin('PUT', `/admin/rbac/grants/${MISSING}`, {
+            actions: [],
+          }),
           404,
           'not_found',
         );
@@ -637,6 +640,75 @@ describe('RBAC admin API (integration)', () => {
           await asAdmin('DELETE', `/admin/rbac/grants/${MISSING}`),
           404,
           'not_found',
+        );
+      });
+
+      it('requires actions on PUT instead of silently widening', async () => {
+        expectError(
+          await asAdmin(
+            'PUT',
+            `/admin/rbac/grants/${grantId('user', 'users')}`,
+            {},
+          ),
+          400,
+          'VALIDATION_FAILED',
+        );
+      });
+
+      it('rejects non-canonical uuids in bodies with 400 instead of a database error', async () => {
+        const roleId = h.roleId('user');
+        for (const lax of [
+          `{${roleId}}`,
+          roleId.replace(/-/g, ''),
+          `urn:uuid:${roleId}`,
+        ]) {
+          expectError(
+            await asAdmin('POST', '/admin/rbac/grants', {
+              roleId: lax,
+              permissionId: docsId,
+            }),
+            400,
+            'VALIDATION_FAILED',
+          );
+          expectError(
+            await asAdmin('PUT', `/admin/rbac/users/${member.userId}/roles`, {
+              roleIds: [lax],
+            }),
+            400,
+            'VALIDATION_FAILED',
+          );
+        }
+        expectError(
+          await asAdmin('PUT', `/admin/rbac/users/${member.userId}/roles`, {
+            roleIds: [roleId, roleId.toUpperCase()],
+          }),
+          400,
+          'VALIDATION_FAILED',
+        );
+      });
+
+      it('refuses to narrow the last rbac@manage grant to actions without manage', async () => {
+        await asAdmin(
+          'PUT',
+          `/admin/rbac/permissions/${permissionId('rbac')}`,
+          {
+            name: 'rbac',
+            actions: ['manage', 'audit'],
+          },
+        );
+        expectError(
+          await asAdmin(
+            'PUT',
+            `/admin/rbac/grants/${grantId('admin', 'rbac')}`,
+            {
+              actions: ['audit'],
+            },
+          ),
+          409,
+          'last_admin',
+        );
+        expect((await asAdmin('GET', '/admin/rbac/roles')).statusCode).toBe(
+          200,
         );
       });
 
@@ -941,6 +1013,24 @@ describe('RBAC admin API (integration)', () => {
       });
     });
 
+    it('audits unexpected errors and hides their internals', async () => {
+      jest
+        .spyOn(h.app.get(RoleAdminService), 'list')
+        .mockRejectedValue(new Error('SELECT secret_column FROM internals'));
+      const res = await asAdmin('GET', '/admin/rbac/roles');
+      expectError(res, 500, 'internal_error');
+      expect(res.body).not.toContain('secret_column');
+      expect(auditEvents()).toContainEqual(
+        expect.objectContaining({
+          event: 'rbac.admin.rejected',
+          status: 500,
+          code: 'internal_error',
+          operation: 'rbac.roles.list',
+        }),
+      );
+      expect(h.logs.lines.join('\n')).not.toContain('secret_column');
+    });
+
     describe('audit logging', () => {
       it('records mutations and version bumps without secrets or descriptions', async () => {
         const before = h.policyVersion();
@@ -1049,6 +1139,31 @@ describe('RBAC admin API (integration)', () => {
   });
 
   describe('bootstrap configuration', () => {
+    it('does not assign admin to a pending bootstrap user', async () => {
+      await start(
+        { RBAC_BOOTSTRAP_ADMIN_USER_ID: MISSING },
+        {
+          beforeInit: (db) => {
+            db.seed(UserEntity, [
+              Object.assign(new UserEntity(), {
+                id: MISSING,
+                email: 'root@example.com',
+                passwordHash: 'x',
+                status: USER_STATUSES.PENDING,
+                createdAt: new Date(),
+              }),
+            ]);
+          },
+        },
+      );
+      expect(h.db.all(UserRoleEntity).some((a) => a.userId === MISSING)).toBe(
+        false,
+      );
+      expect(auditEvents()).toContainEqual(
+        expect.objectContaining({ event: 'rbac.bootstrap.admin_missing' }),
+      );
+    });
+
     it('assigns admin to the configured user and user to role-less non-pending users', async () => {
       const adminId = MISSING;
       const ids: Record<string, string> = {};
