@@ -16,13 +16,14 @@ import { ConfigService } from '@/core/config/config.service';
 import { buildCorsOptions } from '@/core/http/cors.options';
 import { createOpenApiDocument } from '@/core/openapi/openapi.document';
 import { OpenApiDocumentStore } from '@/core/openapi/openapi-document.store';
+import { FASTIFY_SERVER_OPTIONS } from '@/core/http/fastify.options';
 
 async function bootstrap() {
   initializeTransactionalContext({ storageDriver: StorageDriver.AUTO });
 
   const app = await NestFactory.create<NestFastifyApplication>(
     AppModule,
-    new FastifyAdapter(),
+    new FastifyAdapter(FASTIFY_SERVER_OPTIONS),
   );
 
   await app.register(compression);

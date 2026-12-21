@@ -49,6 +49,10 @@ describe('buildCorsOptions', () => {
     ).toContain('Deletion-Receipt');
   });
 
+  it('exposes only Retry-After to cross-origin scripts', () => {
+    expect(options.exposedHeaders).toEqual(['Retry-After']);
+  });
+
   it('refuses to start with a wildcard or non-origin entry', () => {
     expect(() => buildCorsOptions({ trustedOrigins: '*' })).toThrow(
       /not exact origins/,

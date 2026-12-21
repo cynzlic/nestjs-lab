@@ -13,6 +13,7 @@ import {
   findAuthKeyProblems,
 } from '@/core/config/auth-keys.validation';
 import { AuthorizationHealthService } from '@/modules/authorization/application/services/authorization-health.service';
+import { PhotoStorageHealthService } from '@/modules/users/application/services/photo-storage-health.service';
 
 const READINESS_KEY_NAMES = [
   ...AUTH_SIGNING_KEY_NAMES,
@@ -27,6 +28,7 @@ export class HealthService {
     private readonly database: TypeOrmHealthIndicator,
     private readonly config: ConfigService,
     private readonly authorization: AuthorizationHealthService,
+    private readonly photoStorage: PhotoStorageHealthService,
   ) {}
 
   getEmptyResponse(): HealthCheckResult {
@@ -45,7 +47,15 @@ export class HealthService {
       () => this.checkAuthKeys(),
       () => this.checkAuthorizationRoutes(),
       () => this.database.pingCheck('database'),
+      () => this.checkPhotoStorage(),
     ]);
+  }
+
+  async checkPhotoStorage(): Promise<HealthIndicatorResult> {
+    const indicator = this.healthIndicatorService.check('photo_storage');
+    return (await this.photoStorage.isHealthy())
+      ? indicator.up()
+      : indicator.down();
   }
 
   checkAuthorizationRoutes(): HealthIndicatorResult {

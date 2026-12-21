@@ -7,6 +7,7 @@ import {
 import { ConfigService } from '@/core/config/config.service';
 import { makeConfig } from '@auth/testing/auth-config.fixture';
 import { AuthorizationHealthService } from '@/modules/authorization/application/services/authorization-health.service';
+import { PhotoStorageHealthService } from '@/modules/users/application/services/photo-storage-health.service';
 import { HealthService } from './health.service';
 
 describe('HealthService', () => {
@@ -14,6 +15,7 @@ describe('HealthService', () => {
   const pingCheck = jest.fn();
   const readiness = jest.fn();
   const auditChannelStatus = jest.fn();
+  const photoStorageHealthy = jest.fn();
 
   async function createService(
     config: ConfigService = makeConfig(),
@@ -29,6 +31,10 @@ describe('HealthService', () => {
           provide: AuthorizationHealthService,
           useValue: { readiness, auditChannelStatus },
         },
+        {
+          provide: PhotoStorageHealthService,
+          useValue: { isHealthy: photoStorageHealthy },
+        },
       ],
     }).compile();
 
@@ -42,6 +48,7 @@ describe('HealthService', () => {
     auditChannelStatus
       .mockReset()
       .mockReturnValue({ healthy: true, consecutiveFailures: 0 });
+    photoStorageHealthy.mockReset().mockResolvedValue(true);
   });
 
   it('returns an ok response without running any check', async () => {
@@ -70,6 +77,7 @@ describe('HealthService', () => {
       { auth_keys: { status: 'up' } },
       { authorization: { status: 'up' } },
       { database: { status: 'up' } },
+      { photo_storage: { status: 'up' } },
     ]);
     expect(pingCheck).toHaveBeenCalledWith('database');
   });
@@ -107,5 +115,13 @@ describe('HealthService', () => {
 
     expect(result).toEqual({ auth_keys: { status: 'down', problems: 1 } });
     expect(JSON.stringify(result)).not.toContain('too-short');
+  });
+
+  it('blocks readiness while photo storage is unreachable', async () => {
+    const service = await createService();
+    photoStorageHealthy.mockResolvedValue(false);
+    await expect(service.checkPhotoStorage()).resolves.toEqual({
+      photo_storage: { status: 'down' },
+    });
   });
 });

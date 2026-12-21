@@ -12,6 +12,8 @@ export const CORS_ALLOWED_METHODS = [
 
 export const CORS_ALLOWED_HEADERS = ['Content-Type', 'X-CSRF-Protection'];
 
+export const CORS_EXPOSED_HEADERS = ['Retry-After'];
+
 export interface CorsSettings {
   trustedOrigins: string | undefined;
   extraAllowedHeaders?: readonly string[];
@@ -37,6 +39,7 @@ export function buildCorsOptions(settings: CorsSettings): FastifyCorsOptions {
       ...CORS_ALLOWED_HEADERS,
       ...(settings.extraAllowedHeaders ?? []),
     ],
+    exposedHeaders: [...CORS_EXPOSED_HEADERS],
     preflightContinue: false,
     optionsSuccessStatus: 204,
   };
