@@ -10,6 +10,7 @@ export const configValidationSchema = Joi.object<Config>({
   COOKIE_SECRET: Joi.string().required(),
 
   HEALTH_CHECK_ENABLED: Joi.boolean().optional().default(false),
+  OPENAPI_ENABLED: Joi.boolean().optional().default(false),
 
   THROTTLE_GLOBAL_TTL: Joi.number().integer().positive().default(10000),
   THROTTLE_GLOBAL_LIMIT: Joi.number().integer().positive().default(10),
