@@ -5,6 +5,7 @@ export interface Config {
   COOKIE_SECRET: string;
 
   HEALTH_CHECK_ENABLED?: boolean;
+  OPENAPI_ENABLED?: boolean;
 
   THROTTLE_GLOBAL_TTL?: number;
   THROTTLE_GLOBAL_LIMIT?: number;

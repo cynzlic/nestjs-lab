@@ -14,6 +14,10 @@ import {
 import { AppModule } from './core/app/app.module';
 import { ConfigService } from '@/core/config/config.service';
 import { buildCorsOptions } from '@/core/http/cors.options';
+import {
+  OPENAPI_PATH,
+  createOpenApiDocument,
+} from '@/core/openapi/openapi.document';
 
 async function bootstrap() {
   initializeTransactionalContext({ storageDriver: StorageDriver.AUTO });
@@ -42,6 +46,14 @@ async function bootstrap() {
   await app.register(fastifyCookie, {
     secret: configService.get('COOKIE_SECRET'),
   });
+
+  if (String(configService.get('OPENAPI_ENABLED')) === 'true') {
+    const document = createOpenApiDocument(app);
+    app
+      .getHttpAdapter()
+      .getInstance()
+      .get(OPENAPI_PATH, (_request, reply) => reply.send(document));
+  }
 
   const port = configService.get('PORT');
 
