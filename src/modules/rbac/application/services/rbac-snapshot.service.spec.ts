@@ -1,7 +1,10 @@
 import type { RbacPolicyStorePort } from '@/modules/rbac/application/ports/rbac-policy-store.port';
 import { RbacPolicyUnavailableError } from '@/modules/rbac/domain/errors/rbac.errors';
 import type { RbacPolicyData } from '@/modules/rbac/domain/policies/rbac-snapshot.policy';
-import { RbacSnapshotService } from './rbac-snapshot.service';
+import {
+  RbacSnapshotService,
+  SNAPSHOT_FAILURE_AUDIT_INTERVAL_MS,
+} from './rbac-snapshot.service';
 
 const POLICY: RbacPolicyData = {
   roleIds: ['r-user'],
@@ -204,5 +207,49 @@ describe('RbacSnapshotService', () => {
     await expect(service.current()).rejects.toMatchObject({
       reason: 'invalid_policy',
     });
+  });
+
+  it('swaps to an older version after a database restore', async () => {
+    store.readVersion.mockResolvedValue('5');
+    store.readPolicy.mockResolvedValue(POLICY);
+    const restored = await service.current();
+    expect(restored.version).toBe('5');
+
+    store.readVersion.mockResolvedValue('3');
+    store.readPolicy.mockResolvedValue(EMPTY);
+    const rolledBack = await service.current();
+
+    expect(rolledBack.version).toBe('3');
+    expect(rolledBack.grantsByRole.size).toBe(0);
+    expect(await service.current()).toBe(rolledBack);
+  });
+
+  it('audits the first failure and then at most once per interval while failing', async () => {
+    let now = 1_000_000;
+    jest.spyOn(Date, 'now').mockImplementation(() => now);
+    store.readVersion.mockRejectedValue(new Error('down'));
+    const failures = () =>
+      audit.record.mock.calls.filter(
+        ([event]) => event === 'rbac.snapshot.reload_failed',
+      ).length;
+
+    for (let i = 0; i < 5; i += 1) {
+      await expect(service.current()).rejects.toBeInstanceOf(
+        RbacPolicyUnavailableError,
+      );
+    }
+    expect(failures()).toBe(1);
+
+    now += SNAPSHOT_FAILURE_AUDIT_INTERVAL_MS;
+    await expect(service.current()).rejects.toBeDefined();
+    expect(failures()).toBe(2);
+
+    store.readVersion.mockResolvedValue('1');
+    store.readPolicy.mockResolvedValue(POLICY);
+    await service.current();
+    store.readVersion.mockRejectedValue(new Error('down again'));
+    await expect(service.current()).rejects.toBeDefined();
+    expect(failures()).toBe(3);
+    jest.restoreAllMocks();
   });
 });

@@ -11,12 +11,12 @@ import {
 import { RbacPolicyUnavailableError } from '@/modules/rbac/domain/errors/rbac.errors';
 import {
   buildRbacSnapshot,
-  isNewerPolicyVersion,
   isPolicyVersion,
   type RbacSnapshot,
 } from '@/modules/rbac/domain/policies/rbac-snapshot.policy';
 
 export const SNAPSHOT_LOAD_ATTEMPTS = 3;
+export const SNAPSHOT_FAILURE_AUDIT_INTERVAL_MS = 60_000;
 
 interface PendingLoad {
   version: string;
@@ -27,6 +27,9 @@ interface PendingLoad {
 export class RbacSnapshotService {
   private snapshot: RbacSnapshot | null = null;
   private pending: PendingLoad | null = null;
+  private latestObserved: string | null = null;
+  private failing = false;
+  private lastFailureAuditAt = 0;
 
   constructor(
     @Inject(RBAC_POLICY_STORE_PORT)
@@ -42,18 +45,34 @@ export class RbacSnapshotService {
   async current(): Promise<RbacSnapshot> {
     try {
       const version = await this.readVersion();
-      if (this.snapshot?.version === version) {
-        return this.snapshot;
-      }
-      return await this.reload(version);
+      this.latestObserved = version;
+      const snapshot =
+        this.snapshot?.version === version
+          ? this.snapshot
+          : await this.reload(version);
+      this.failing = false;
+      return snapshot;
     } catch (error) {
-      const reason =
-        error instanceof RbacPolicyUnavailableError
-          ? error.reason
-          : 'store_failure';
-      this.audit.record(RBAC_AUDIT_EVENTS.SNAPSHOT_FAILED, { reason });
+      this.reportFailure(error);
       throw error;
     }
+  }
+
+  private reportFailure(error: unknown): void {
+    const now = Date.now();
+    if (
+      this.failing &&
+      now - this.lastFailureAuditAt < SNAPSHOT_FAILURE_AUDIT_INTERVAL_MS
+    ) {
+      return;
+    }
+    this.failing = true;
+    this.lastFailureAuditAt = now;
+    const reason =
+      error instanceof RbacPolicyUnavailableError
+        ? error.reason
+        : 'store_failure';
+    this.audit.record(RBAC_AUDIT_EVENTS.SNAPSHOT_FAILED, { reason });
   }
 
   private reload(version: string): Promise<RbacSnapshot> {
@@ -78,12 +97,16 @@ export class RbacSnapshotService {
         return this.swap(buildRbacSnapshot(version, data));
       }
       version = confirmed;
+      this.latestObserved = confirmed;
     }
     throw new RbacPolicyUnavailableError('snapshot_unstable');
   }
 
   private swap(candidate: RbacSnapshot): RbacSnapshot {
-    if (isNewerPolicyVersion(candidate.version, this.snapshot?.version)) {
+    if (
+      candidate.version === this.latestObserved &&
+      candidate.version !== this.snapshot?.version
+    ) {
       this.snapshot = candidate;
       this.audit.record(RBAC_AUDIT_EVENTS.SNAPSHOT_RELOADED, {
         policyVersion: candidate.version,
