@@ -23,6 +23,7 @@
     "src/modules/auth/**/*.ts",
     "src/modules/rbac/**/*.ts",
     "src/modules/authorization/**/*.ts",
+    "src/modules/users/**/*.ts",
     "src/core/http/**/*.ts",
     "src/core/openapi/**/*.ts",
     "!**/*.spec.ts",

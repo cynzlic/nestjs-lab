@@ -4,6 +4,7 @@ import {
   type LoggerService,
   Module,
   type InjectionToken,
+  type ModuleMetadata,
   type Type,
 } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
@@ -11,6 +12,7 @@ import {
   FastifyAdapter,
   type NestFastifyApplication,
 } from '@nestjs/platform-fastify';
+import type { FastifyServerOptions } from 'fastify';
 import { ThrottlerModule } from '@nestjs/throttler';
 import fastifyCookie from '@fastify/cookie';
 import type { FastifyCorsOptions } from '@fastify/cors';
@@ -131,6 +133,8 @@ export interface HarnessExtras {
   controllers?: Type<unknown>[];
   providerOverrides?: ReadonlyArray<[InjectionToken, unknown]>;
   cors?: FastifyCorsOptions;
+  imports?: ModuleMetadata['imports'];
+  fastify?: FastifyServerOptions;
 }
 
 export interface RequestOptions {
@@ -200,6 +204,7 @@ export async function createAuthHttpHarness(
       ThrottlerModule.forRoot([{ ttl: 60_000, limit: 1_000 }]),
       AuthModule,
       AuthorizationModule,
+      ...(extras.imports ?? []),
     ],
     controllers: extras.controllers ?? [],
   })
@@ -211,7 +216,7 @@ export async function createAuthHttpHarness(
   const moduleRef = await builder.compile();
 
   const app = moduleRef.createNestApplication<NestFastifyApplication>(
-    new FastifyAdapter(),
+    new FastifyAdapter(extras.fastify),
     { logger: logs },
   );
   if (extras.cors) {
