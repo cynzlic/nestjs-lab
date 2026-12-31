@@ -11,7 +11,7 @@ import {
   StorageDriver,
 } from 'typeorm-transactional';
 
-import { AppModule } from './core/app/app.module';
+import { AppModule } from './app.module';
 import { ConfigService } from '@/core/config/config.service';
 
 async function bootstrap() {

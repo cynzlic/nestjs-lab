@@ -3,6 +3,7 @@ import { TEST_AUTH_ENV } from '@auth/testing/auth-config.fixture';
 
 type TestingApi = typeof import('@nestjs/testing');
 type ConfigModuleApi = typeof import('@/core/config/config.module');
+type AuthConfigApi = typeof import('@/modules/auth/config/auth.config');
 type ConfigServiceApi = typeof import('@/core/config/config.service');
 
 const BASE_ENV: Record<string, string> = {
@@ -33,11 +34,14 @@ describe('Startup configuration checks (integration)', () => {
     const { ConfigModule } = jest.requireActual<ConfigModuleApi>(
       '@/core/config/config.module',
     );
+    const { AUTH_CONFIG } = jest.requireActual<AuthConfigApi>(
+      '@/modules/auth/config/auth.config',
+    );
     const api = jest.requireActual<ConfigServiceApi>(
       '@/core/config/config.service',
     );
     const moduleRef = await Test.createTestingModule({
-      imports: [ConfigModule],
+      imports: [ConfigModule.forRoot({ extensions: [AUTH_CONFIG] })],
     }).compile();
     return { moduleRef, api };
   };

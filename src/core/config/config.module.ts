@@ -1,18 +1,29 @@
-import { Global, Module } from '@nestjs/common';
+import { type DynamicModule, Module } from '@nestjs/common';
 import { ConfigModule as NestConfigModule } from '@nestjs/config';
 
+import type { ConfigExtension } from './config.extension';
 import { ConfigService } from './config.service';
-import { validateConfig } from './config.validation';
+import { createConfigValidator } from './config.validation';
 
-@Global()
+export interface ConfigModuleOptions {
+  extensions?: readonly ConfigExtension[];
+}
+
 @Module({
-  imports: [
-    NestConfigModule.forRoot({
-      isGlobal: true,
-      validate: validateConfig,
-    }),
-  ],
   providers: [ConfigService],
   exports: [ConfigService],
 })
-export class ConfigModule {}
+export class ConfigModule {
+  static forRoot(options: ConfigModuleOptions = {}): DynamicModule {
+    return {
+      module: ConfigModule,
+      global: true,
+      imports: [
+        NestConfigModule.forRoot({
+          isGlobal: true,
+          validate: createConfigValidator(options.extensions),
+        }),
+      ],
+    };
+  }
+}

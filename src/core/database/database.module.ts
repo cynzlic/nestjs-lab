@@ -6,14 +6,12 @@ import {
   deleteDataSourceByName,
 } from 'typeorm-transactional';
 
-import { ConfigModule } from '@/core/config/config.module';
 import { ConfigService } from '@/core/config/config.service';
 import { SafeQueryLogger } from '@/core/database/safe-query.logger';
 
 @Module({
   imports: [
     TypeOrmModule.forRootAsync({
-      imports: [ConfigModule],
       inject: [ConfigService],
       useFactory: (config: ConfigService) => ({
         type: 'postgres',
@@ -23,7 +21,6 @@ import { SafeQueryLogger } from '@/core/database/safe-query.logger';
         password: config.get('POSTGRES_PASSWORD'),
         database: config.get('POSTGRES_DB'),
 
-        entities: [__dirname + '/../../**/*.entity{.ts,.js}'],
         autoLoadEntities: true,
 
         migrationsTableName: 'migrations',

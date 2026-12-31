@@ -1,16 +1,9 @@
 import {
-  AUTH_TOKEN_PORT,
-  type AuthTokenPort,
-} from '@auth/application/ports/auth-token.port';
-import {
   ServiceUnavailableError,
   UNAVAILABLE_DEPENDENCIES,
-} from '@auth/domain/errors/auth.errors';
-import {
-  USER_STATUSES,
-  UserEntity,
-  type UserStatus,
-} from '@auth/domain/entities/user.entity';
+} from '@auth/shared/auth.errors';
+import { USER_STATUSES, type UserStatus } from '@/modules/users';
+import { UserEntity } from '@/modules/users/user.entity';
 import {
   type AuthHttpHarness,
   PASSWORD,
@@ -19,6 +12,7 @@ import {
   createAuthHttpHarness,
   setCookieHeaders,
 } from './auth-http.harness';
+import { JwtTokenService } from '@auth/session/jwt-token.service';
 
 describe('POST /auth/login (integration)', () => {
   let h: AuthHttpHarness;
@@ -252,7 +246,7 @@ describe('POST /auth/login (integration)', () => {
     it('returns 503 without Set-Cookie when token signing fails', async () => {
       await h.seedUser('alice@example.com');
       jest
-        .spyOn(h.app.get<AuthTokenPort>(AUTH_TOKEN_PORT), 'issuePair')
+        .spyOn(h.app.get(JwtTokenService), 'issuePair')
         .mockImplementation(() => {
           throw new ServiceUnavailableError(
             UNAVAILABLE_DEPENDENCIES.TOKEN_SIGNING,

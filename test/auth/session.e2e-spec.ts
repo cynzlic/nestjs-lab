@@ -1,5 +1,6 @@
 import { sign } from 'jsonwebtoken';
-import { USER_STATUSES, UserEntity } from '@auth/domain/entities/user.entity';
+import { USER_STATUSES } from '@/modules/users';
+import { UserEntity } from '@/modules/users/user.entity';
 import { TEST_AUTH_ENV } from '@auth/testing/auth-config.fixture';
 import {
   type AuthHttpHarness,

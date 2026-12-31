@@ -4,16 +4,18 @@ import {
   HealthIndicatorService,
   TypeOrmHealthIndicator,
 } from '@nestjs/terminus';
-import { ConfigService } from '@/core/config/config.service';
-import { makeConfig } from '@auth/testing/auth-config.fixture';
 import { HealthService } from './health.service';
+import {
+  READINESS_INDICATORS,
+  type ReadinessIndicator,
+} from './readiness-indicator';
 
 describe('HealthService', () => {
   const check = jest.fn();
   const pingCheck = jest.fn();
 
   async function createService(
-    config: ConfigService = makeConfig(),
+    indicators?: ReadinessIndicator[],
   ): Promise<HealthService> {
     const module: TestingModule = await Test.createTestingModule({
       providers: [
@@ -21,7 +23,9 @@ describe('HealthService', () => {
         HealthIndicatorService,
         { provide: HealthCheckService, useValue: { check } },
         { provide: TypeOrmHealthIndicator, useValue: { pingCheck } },
-        { provide: ConfigService, useValue: config },
+        ...(indicators
+          ? [{ provide: READINESS_INDICATORS, useValue: indicators }]
+          : []),
       ],
     }).compile();
 
@@ -48,11 +52,26 @@ describe('HealthService', () => {
     expect(check).toHaveBeenCalledWith([]);
   });
 
-  it('readiness runs the auth key and database indicators', async () => {
-    const service = await createService();
+  const runIndicators = () =>
     check.mockImplementation((indicators: Array<() => unknown>) =>
       Promise.all(indicators.map((indicator) => indicator())),
     );
+
+  it('readiness runs only the database ping without module indicators', async () => {
+    const service = await createService();
+    runIndicators();
+    pingCheck.mockResolvedValue({ database: { status: 'up' } });
+
+    await expect(service.checkReadiness()).resolves.toEqual([
+      { database: { status: 'up' } },
+    ]);
+  });
+
+  it('readiness runs module indicators before the database ping', async () => {
+    const service = await createService([
+      { key: 'auth_keys', check: () => ({ ready: true }) },
+    ]);
+    runIndicators();
     pingCheck.mockResolvedValue({ database: { status: 'up' } });
 
     await expect(service.checkReadiness()).resolves.toEqual([
@@ -62,14 +81,20 @@ describe('HealthService', () => {
     expect(pingCheck).toHaveBeenCalledWith('database');
   });
 
-  it('reports auth keys down (without values) when a key is short', async () => {
-    const service = await createService(
-      makeConfig({ JWT_REFRESH_SECRET: 'too-short' }),
-    );
+  it('reports a not-ready indicator as down with its details', async () => {
+    const service = await createService([
+      {
+        key: 'auth_keys',
+        check: () =>
+          Promise.resolve({ ready: false, details: { problems: 1 } }),
+      },
+    ]);
+    runIndicators();
+    pingCheck.mockResolvedValue({ database: { status: 'up' } });
 
-    const result = service.checkAuthKeys();
-
-    expect(result).toEqual({ auth_keys: { status: 'down', problems: 1 } });
-    expect(JSON.stringify(result)).not.toContain('too-short');
+    await expect(service.checkReadiness()).resolves.toEqual([
+      { auth_keys: { status: 'down', problems: 1 } },
+      { database: { status: 'up' } },
+    ]);
   });
 });

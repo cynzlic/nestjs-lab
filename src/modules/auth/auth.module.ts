@@ -1,89 +1,76 @@
 import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
-import { UserEntity } from './domain/entities/user.entity';
-import { VerificationAttemptEntity } from './domain/entities/verification-attempt.entity';
-import { VerificationPolicy } from './domain/policies/verification.policy';
-import { LoginChallengeEntity } from './domain/entities/login-challenge.entity';
-import { LoginChallengePolicy } from './domain/policies/login-challenge.policy';
-import { LoginController } from './presentation/http/login.controller';
-import { LoginService } from './application/services/login.service';
-import { LoginChallengeService } from './application/services/login-challenge.service';
-import { LOGIN_CHALLENGE_SECRET_PORT } from './application/ports/login-challenge-secret.port';
-import { LOGIN_MAIL_SENDER_PORT } from './application/ports/login-mail-sender.port';
-import { LoginChallengeSecretService } from './infrastructure/crypto/login-challenge-secret.service';
-import { SessionLifecycleService } from './application/services/session-lifecycle.service';
-import { LOGIN_FAILURE_LIMITER_PORT } from './application/ports/login-failure-limiter.port';
-import { InMemoryLoginFailureLimiter } from './infrastructure/rate-limit/in-memory-login-failure.limiter';
-import { AuditedThrottlerGuard } from './presentation/http/guards/audited-throttler.guard';
-import { RegistrationThrottlerGuard } from './presentation/http/guards/registration-throttler.guard';
-import { RegistrationController } from './presentation/http/registration.controller';
-import { SessionController } from './presentation/http/session.controller';
-import { AuthCookieService } from './presentation/http/cookies/auth-cookie.service';
-import { CsrfGuard } from './presentation/http/guards/csrf.guard';
-import { AccessTokenGuard } from './presentation/http/guards/access-token.guard';
-import { RegistrationService } from './application/services/registration.service';
-import { VerificationService } from './application/services/verification.service';
-import { VerificationDispatchService } from './application/services/verification-dispatch.service';
-import { UserLookupService } from './application/services/user-lookup.service';
-import { SessionAccessService } from './application/services/session-access.service';
-import { CurrentUserService } from './application/services/current-user.service';
-import { HmacSecretService } from './infrastructure/crypto/hmac-secret.service';
-import { JwtTokenService } from './infrastructure/crypto/jwt-token.service';
-import { StructuredAuthAuditLogger } from './infrastructure/audit/structured-auth-audit.logger';
-import { HMAC_SECRET_PORT } from './application/ports/hmac-secret.port';
-import { PASSWORD_HASHER_PORT } from './application/ports/password-hasher.port';
-import { MAIL_SENDER_PORT } from './application/ports/mail-sender.port';
-import { AUTH_TOKEN_PORT } from './application/ports/auth-token.port';
-import { AUTH_AUDIT_PORT } from './application/ports/auth-audit.port';
-import { Argon2PasswordHasher } from './infrastructure/crypto/argon2-password.hasher';
-import { NodemailerMailSender } from './infrastructure/mail/nodemailer-mail.sender';
-import { ROLE_ASSIGNER_PORT } from './application/ports/role-assigner.port';
-import { RbacModule } from '@/modules/rbac/rbac.module';
-import { RoleAssignmentService } from '@/modules/rbac/application/services/role-assignment.service';
+import { RbacModule } from '@/modules/rbac';
+import { UsersModule } from '@/modules/users';
+import { AuthAuditLogger } from './shared/auth-audit.logger';
+import { PasswordHasher } from './shared/password-hasher';
+import { UserLookupService } from './shared/user-lookup.service';
+import { AuditedThrottlerGuard } from './guards/audited-throttler.guard';
+import { CsrfGuard } from './guards/csrf.guard';
+import { AuthMailer } from './mail/auth-mailer';
+import { HmacSecretService } from './registration/hmac-secret.service';
+import { RegistrationController } from './registration/registration.controller';
+import { RegistrationService } from './registration/registration.service';
+import { RegistrationThrottlerGuard } from './registration/registration-throttler.guard';
+import { VerificationAttemptEntity } from './registration/verification-attempt.entity';
+import { VerificationDispatchService } from './registration/verification-dispatch.service';
+import { VerificationPolicy } from './registration/verification.policy';
+import { VerificationService } from './registration/verification.service';
+import { LoginChallengeEntity } from './login/login-challenge.entity';
+import { LoginChallengePolicy } from './login/login-challenge.policy';
+import { LoginChallengeSecretService } from './login/login-challenge-secret.service';
+import { LoginChallengeService } from './login/login-challenge.service';
+import { LoginController } from './login/login.controller';
+import { LoginFailureLimiter } from './login/login-failure.limiter';
+import { LoginService } from './login/login.service';
+import { AccessTokenGuard } from './session/access-token.guard';
+import { AuthCookieService } from './session/auth-cookie.service';
+import { CurrentUserService } from './session/current-user.service';
+import { JwtTokenService } from './session/jwt-token.service';
+import { SessionAccessService } from './session/session-access.service';
+import { SessionController } from './session/session.controller';
+import { SessionLifecycleService } from './session/session-lifecycle.service';
+import { AuthKeysReadinessIndicator } from './config/auth-keys.readiness';
 
 @Module({
   imports: [
-    TypeOrmModule.forFeature([
-      UserEntity,
-      VerificationAttemptEntity,
-      LoginChallengeEntity,
-    ]),
+    TypeOrmModule.forFeature([VerificationAttemptEntity, LoginChallengeEntity]),
+    UsersModule,
     RbacModule,
   ],
   controllers: [RegistrationController, LoginController, SessionController],
   providers: [
+    AuthAuditLogger,
+    PasswordHasher,
+    AuthMailer,
+    UserLookupService,
+    AuditedThrottlerGuard,
+    CsrfGuard,
     VerificationPolicy,
-    LoginChallengePolicy,
-    LoginService,
-    LoginChallengeService,
-    {
-      provide: LOGIN_CHALLENGE_SECRET_PORT,
-      useClass: LoginChallengeSecretService,
-    },
-    { provide: LOGIN_MAIL_SENDER_PORT, useExisting: MAIL_SENDER_PORT },
+    HmacSecretService,
+    VerificationDispatchService,
     RegistrationService,
     VerificationService,
-    VerificationDispatchService,
-    UserLookupService,
+    RegistrationThrottlerGuard,
+    LoginChallengePolicy,
+    LoginChallengeSecretService,
+    LoginFailureLimiter,
+    LoginChallengeService,
+    LoginService,
+    JwtTokenService,
     SessionAccessService,
     SessionLifecycleService,
     CurrentUserService,
-    AuditedThrottlerGuard,
-    RegistrationThrottlerGuard,
-    {
-      provide: LOGIN_FAILURE_LIMITER_PORT,
-      useClass: InMemoryLoginFailureLimiter,
-    },
     AuthCookieService,
-    CsrfGuard,
     AccessTokenGuard,
-    { provide: HMAC_SECRET_PORT, useClass: HmacSecretService },
-    { provide: PASSWORD_HASHER_PORT, useClass: Argon2PasswordHasher },
-    { provide: MAIL_SENDER_PORT, useClass: NodemailerMailSender },
-    { provide: ROLE_ASSIGNER_PORT, useExisting: RoleAssignmentService },
-    { provide: AUTH_TOKEN_PORT, useClass: JwtTokenService },
-    { provide: AUTH_AUDIT_PORT, useClass: StructuredAuthAuditLogger },
+    AuthKeysReadinessIndicator,
   ],
-  exports: [AccessTokenGuard, SessionAccessService, CsrfGuard, AUTH_AUDIT_PORT],
+  exports: [
+    AccessTokenGuard,
+    SessionAccessService,
+    CsrfGuard,
+    AuthAuditLogger,
+    AuthKeysReadinessIndicator,
+  ],
 })
 export class AuthModule {}

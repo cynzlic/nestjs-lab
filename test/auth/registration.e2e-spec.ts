@@ -1,6 +1,7 @@
-import { USER_STATUSES, UserEntity } from '@auth/domain/entities/user.entity';
-import { VerificationAttemptEntity } from '@auth/domain/entities/verification-attempt.entity';
-import { UserRoleEntity } from '@/modules/rbac/domain/entities/user-role.entity';
+import { USER_STATUSES } from '@/modules/users';
+import { UserEntity } from '@/modules/users/user.entity';
+import { VerificationAttemptEntity } from '@auth/registration/verification-attempt.entity';
+import { UserRoleEntity } from '@/modules/rbac/user-role.entity';
 import {
   type AuthHttpHarness,
   createAuthHttpHarness,
