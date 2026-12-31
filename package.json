@@ -12,6 +12,7 @@
     "start:dev": "nest start --watch",
     "start:debug": "nest start --debug --watch",
     "start:prod": "node dist/main",
+    "architecture:check": "node scripts/check-architecture.mjs",
     "lint": "eslint \"{src,apps,libs,test}/**/*.ts\" --fix",
     "test": "jest",
     "test:watch": "jest --watch",
@@ -93,6 +94,7 @@
       "**/*.(t|j)s",
       "!main.ts",
       "!**/*.module.ts",
+      "!**/index.ts",
       "!database/**",
       "!**/testing/**",
       "!**/*.spec.ts"

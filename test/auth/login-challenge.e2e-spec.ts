@@ -1,5 +1,6 @@
-import { LoginChallengeEntity } from '@auth/domain/entities/login-challenge.entity';
-import { USER_STATUSES, UserEntity } from '@auth/domain/entities/user.entity';
+import { LoginChallengeEntity } from '@auth/login/login-challenge.entity';
+import { USER_STATUSES } from '@/modules/users';
+import { UserEntity } from '@/modules/users/user.entity';
 import {
   type AuthHttpHarness,
   PASSWORD,

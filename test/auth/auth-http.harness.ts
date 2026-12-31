@@ -11,17 +11,15 @@ import { DataSource } from 'typeorm';
 import type { InjectOptions, Response } from 'light-my-request';
 import { ConfigService } from '@/core/config/config.service';
 import { AuthModule } from '@auth/auth.module';
-import { MAIL_SENDER_PORT } from '@auth/application/ports/mail-sender.port';
-import {
-  USER_STATUSES,
-  UserEntity,
-  type UserStatus,
-} from '@auth/domain/entities/user.entity';
-import { Argon2PasswordHasher } from '@auth/infrastructure/crypto/argon2-password.hasher';
+import { USER_STATUSES, type UserStatus } from '@/modules/users';
+import { UserEntity } from '@/modules/users/user.entity';
+import { PasswordHasher } from '@auth/shared/password-hasher';
+import { AuthMailer } from '@auth/mail/auth-mailer';
 import { TEST_AUTH_ENV } from '@auth/testing/auth-config.fixture';
 import { InMemoryDataSource } from '@auth/testing/in-memory-data-source';
-import { ROLES, RoleEntity } from '@/modules/rbac/domain/entities/role.entity';
-import { UserRoleEntity } from '@/modules/rbac/domain/entities/user-role.entity';
+import { ROLES } from '@/modules/rbac';
+import { RoleEntity } from '@/modules/rbac/role.entity';
+import { UserRoleEntity } from '@/modules/rbac/user-role.entity';
 
 export const SELF_ORIGIN = TEST_AUTH_ENV.APP_PUBLIC_URL;
 export const TRUSTED_ORIGIN = TEST_AUTH_ENV.AUTH_TRUSTED_ORIGINS;
@@ -116,7 +114,7 @@ export interface RequestOptions {
   ip?: string;
 }
 
-const hasher = new Argon2PasswordHasher();
+const hasher = new PasswordHasher();
 let cachedHash: Promise<string> | null = null;
 
 function passwordHash(): Promise<string> {
@@ -166,7 +164,7 @@ export async function createAuthHttpHarness(
       AuthModule,
     ],
   })
-    .overrideProvider(MAIL_SENDER_PORT)
+    .overrideProvider(AuthMailer)
     .useValue(mail)
     .compile();
 

@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { Inject, Injectable, Optional } from '@nestjs/common';
 import {
   HealthCheckResult,
   HealthCheckService,
@@ -7,16 +7,10 @@ import {
   TypeOrmHealthIndicator,
 } from '@nestjs/terminus';
 
-import { ConfigService } from '@/core/config/config.service';
 import {
-  AUTH_SIGNING_KEY_NAMES,
-  findAuthKeyProblems,
-} from '@/core/config/auth-keys.validation';
-
-const READINESS_KEY_NAMES = [
-  ...AUTH_SIGNING_KEY_NAMES,
-  'VERIFICATION_HMAC_SECRET',
-] as const;
+  READINESS_INDICATORS,
+  type ReadinessIndicator,
+} from './readiness-indicator';
 
 @Injectable()
 export class HealthService {
@@ -24,7 +18,9 @@ export class HealthService {
     private readonly healthCheckService: HealthCheckService,
     private readonly healthIndicatorService: HealthIndicatorService,
     private readonly database: TypeOrmHealthIndicator,
-    private readonly config: ConfigService,
+    @Optional()
+    @Inject(READINESS_INDICATORS)
+    private readonly indicators: readonly ReadinessIndicator[] = [],
   ) {}
 
   getEmptyResponse(): HealthCheckResult {
@@ -40,20 +36,16 @@ export class HealthService {
 
   checkReadiness(): Promise<HealthCheckResult> {
     return this.healthCheckService.check([
-      () => this.checkAuthKeys(),
+      ...this.indicators.map((indicator) => () => this.evaluate(indicator)),
       () => this.database.pingCheck('database'),
     ]);
   }
 
-  checkAuthKeys(): HealthIndicatorResult {
-    const env: Record<string, unknown> = {};
-    for (const name of READINESS_KEY_NAMES) {
-      env[name] = this.config.get(name);
-    }
-    const problems = findAuthKeyProblems(env);
-    const indicator = this.healthIndicatorService.check('auth_keys');
-    return problems.length === 0
-      ? indicator.up()
-      : indicator.down({ problems: problems.length });
+  private async evaluate(
+    indicator: ReadinessIndicator,
+  ): Promise<HealthIndicatorResult> {
+    const { ready, details } = await indicator.check();
+    const result = this.healthIndicatorService.check(indicator.key);
+    return ready ? result.up() : result.down(details);
   }
 }

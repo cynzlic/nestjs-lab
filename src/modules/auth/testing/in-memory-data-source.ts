@@ -1,10 +1,10 @@
 import { randomUUID } from 'crypto';
 import { FindOperator, QueryFailedError } from 'typeorm';
-import { UserEntity } from '@auth/domain/entities/user.entity';
-import { LoginChallengeEntity } from '@auth/domain/entities/login-challenge.entity';
-import { VerificationAttemptEntity } from '@auth/domain/entities/verification-attempt.entity';
-import { RoleEntity } from '@/modules/rbac/domain/entities/role.entity';
-import { UserRoleEntity } from '@/modules/rbac/domain/entities/user-role.entity';
+import { UserEntity } from '@/modules/users/user.entity';
+import { LoginChallengeEntity } from '@auth/login/login-challenge.entity';
+import { VerificationAttemptEntity } from '@auth/registration/verification-attempt.entity';
+import { RoleEntity } from '@/modules/rbac/role.entity';
+import { UserRoleEntity } from '@/modules/rbac/user-role.entity';
 
 type EntityClass = abstract new () => object;
 type Row = Record<string, unknown>;
